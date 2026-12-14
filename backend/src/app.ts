@@ -9,7 +9,10 @@ import { csrfProtection } from "./middleware/auth.js";
 import { rateLimitMiddleware } from "./middleware/rate-limit.middleware.js";
 import { errorHandler, logRequest } from "./middleware/http.js";
 import { authRoutes } from "./routes/auth.js";
+import { githubRoutes } from "./routes/github.js";
+import { organizationRoutes } from "./routes/organizations.js";
 import { githubService } from "./services/github.js";
+import { githubAppService } from "./services/github-app.js";
 import { cacheService } from "./services/cache.service.js";
 import { rateLimitService } from "./services/rate-limit.service.js";
 import { sessionService } from "./services/sessions.js";
@@ -40,7 +43,7 @@ export function createApp(config: Config, request = fetch, redis = new RedisConn
     cors({
       origin: [config.FRONTEND_URL],
       credentials: true,
-      methods: ["GET", "POST"],
+      methods: ["GET", "POST", "PATCH", "DELETE"],
       allowedHeaders: ["X-MergeGuard-CSRF", "Content-Type"],
       exposedHeaders: ["RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Retry-After"],
     }),
@@ -48,6 +51,11 @@ export function createApp(config: Config, request = fetch, redis = new RedisConn
   app.use("/auth/github", rateLimitMiddleware(limits, "auth"));
   app.use("/auth/logout", rateLimitMiddleware(limits, "sensitive"));
   app.use(["/api", "/auth/me"], rateLimitMiddleware(limits));
+  app.use(["/github", "/organizations", "/repositories"], rateLimitMiddleware(limits));
+  app.use(
+    ["/github/installations/start", "/organizations", "/repositories"],
+    rateLimitMiddleware(limits, "sensitive"),
+  );
   app.use(csrfProtection(config.FRONTEND_URL));
   app.use(express.json({ limit: "16kb" }));
 
@@ -67,11 +75,24 @@ export function createApp(config: Config, request = fetch, redis = new RedisConn
     "/auth",
     authRoutes(config, githubService(config, cache, request), sessionService(config, redis, cache)),
   );
+  const github = githubService(config, cache, request);
+  const sessions = sessionService(config, redis, cache);
+  app.use("/github", githubRoutes(config, sessions, github, githubAppService(config, request)));
+  app.use("/organizations", organizationRoutes(config, sessions, github, cache));
 
   if (production && config.FRONTEND_URL === config.BACKEND_URL) {
     const root = fileURLToPath(new URL("../../frontend/dist/", import.meta.url));
     app.use(express.static(root));
-    app.get(["/login", "/dashboard"], (_req, res) => res.sendFile("index.html", { root }));
+    app.get(
+      [
+        "/login",
+        "/dashboard",
+        "/organizations",
+        "/organizations/:organizationId/repositories",
+        "/repositories/:repositoryId",
+      ],
+      (_req, res) => res.sendFile("index.html", { root }),
+    );
   }
 
   app.use((_req, _res, next) => next(new HttpError(404, "not_found")));

@@ -1,4 +1,5 @@
-import { ArrowUpRight, Clock3, LogOut } from "lucide-react";
+import { ArrowUpRight, Clock3, FolderGit2, LogOut } from "lucide-react";
+import { Link } from "react-router-dom";
 import type { Session } from "../auth/api";
 
 type Props = {
@@ -35,6 +36,9 @@ export function Dashboard({
           })}
         </time>
       </div>
+      <Link className="primary" to="/organizations">
+        <FolderGit2 size={18} aria-hidden /> Manage repositories <ArrowUpRight size={16} aria-hidden />
+      </Link>
       {logoutFailed && (
         <p role="alert" className="alert">
           Couldn’t log out. Check your connection and try again.

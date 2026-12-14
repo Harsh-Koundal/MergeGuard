@@ -22,6 +22,7 @@ declare global {
     interface Locals {
       userId: string;
       access: Access;
+      githubToken: string;
     }
   }
 }

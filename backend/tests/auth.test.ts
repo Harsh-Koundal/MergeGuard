@@ -22,6 +22,10 @@ const env = {
   GITHUB_CLIENT_ID: "test-client",
   GITHUB_CLIENT_SECRET: randomBytes(20).toString("hex"),
   GITHUB_CALLBACK_URL: backend + "/auth/github/callback",
+  GITHUB_APP_ID: "123456",
+  GITHUB_APP_SLUG: "mergeguard-test",
+  GITHUB_APP_SETUP_URL: backend + "/github/installations/callback",
+  GITHUB_APP_PRIVATE_KEY: "test-private-key",
   SESSION_SECRET: randomBytes(32).toString("hex"),
   TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
 };
@@ -334,6 +338,7 @@ test("configuration rejects unsafe settings and production requires HTTPS with s
     BACKEND_URL: "https://api.example.test",
     FRONTEND_URL: "https://app.example.test",
     GITHUB_CALLBACK_URL: "https://api.example.test/auth/github/callback",
+    GITHUB_APP_SETUP_URL: "https://api.example.test/github/installations/callback",
   });
   const prod = request(createApp(production, github));
   await prod.get("/auth/github").expect(400);

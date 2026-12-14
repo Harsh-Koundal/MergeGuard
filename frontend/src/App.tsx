@@ -4,6 +4,9 @@ import { useAuth } from "./auth/useAuth";
 import { Help } from "./components/Help";
 import { Dashboard } from "./pages/Dashboard";
 import { Login } from "./pages/Login";
+import { Organizations } from "./pages/Organizations";
+import { Repositories } from "./pages/Repositories";
+import { RepositoryDetails } from "./pages/RepositoryDetails";
 
 export function App() {
   const { auth, checkSession, ...logout } = useAuth();
@@ -48,6 +51,18 @@ export function App() {
                     />
                   )
                 }
+              />
+              <Route
+                path="/organizations"
+                element={signedIn ? <Organizations /> : <Navigate to="/login" replace />}
+              />
+              <Route
+                path="/organizations/:organizationId/repositories"
+                element={signedIn ? <Repositories /> : <Navigate to="/login" replace />}
+              />
+              <Route
+                path="/repositories/:repositoryId"
+                element={signedIn ? <RepositoryDetails /> : <Navigate to="/login" replace />}
               />
               <Route
                 path="*"

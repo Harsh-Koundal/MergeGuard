@@ -11,6 +11,8 @@
     "start": "node dist/server.js"
   },
   "dependencies": {
+    "@octokit/auth-app": "^8.3.1",
+    "@octokit/rest": "^22.0.1",
     "@redis/client": "^6.4.0",
     "cookie": "^2.0.2",
     "cors": "^2.8.6",

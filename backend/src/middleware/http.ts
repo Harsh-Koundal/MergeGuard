@@ -34,7 +34,11 @@ export function errorHandler(frontend: string): ErrorRequestHandler {
     if (res.headersSent) return next(error);
     const { status, code } = publicError(error);
     if (status >= 500) console.error("Request failed", code);
-    if (req.route?.path === "/github/callback" || req.route?.path === "/github") {
+    if (
+      req.route?.path === "/github/callback" ||
+      req.route?.path === "/github" ||
+      req.route?.path === "/installations/callback"
+    ) {
       return res.redirect(303, frontend + "/login?error=" + code);
     }
     res.status(status).json({ error: code });

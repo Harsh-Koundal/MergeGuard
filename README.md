@@ -25,9 +25,9 @@ If Redis is already running, set `REDIS_URL` to that development instance and st
 ### Register a GitHub App
 
 1. Open [GitHub App settings](https://github.com/settings/apps) and choose **New GitHub App**. Give the app a unique name.
-2. Set **Homepage URL** to `http://localhost:5173` and **Callback URL** to `http://localhost:4000/auth/github/callback`.
-3. Keep user access token expiration enabled. Leave **Request user authorization (OAuth) during installation** and **Enable Device Flow** unchecked. Clear **Active** under **Webhook**. This phase uses browser authorization only and needs no additional account, repository, or organization permissions.
-4. Create the app. Copy the **Client ID** into `GITHUB_CLIENT_ID` and generate a **Client secret** for `GITHUB_CLIENT_SECRET`. The numeric App ID and a private key are unnecessary here.
+2. Set **Homepage URL** to `http://localhost:5173`, **Callback URL** to `http://localhost:4000/auth/github/callback`, and **Setup URL** to `http://localhost:4000/github/installations/callback`.
+3. Keep user access token expiration enabled. Leave **Request user authorization (OAuth) during installation** and **Enable Device Flow** unchecked. Grant **Repository permissions → Metadata: Read-only**. This is the only permission needed to list repositories. Clear **Active** under **Webhook**; repository access changes are detected when a repository is synchronized.
+4. Create the app. Copy the **Client ID** into `GITHUB_CLIENT_ID`, create a **Client secret** for `GITHUB_CLIENT_SECRET`, copy the numeric **App ID** to `GITHUB_APP_ID`, and copy the app's URL slug (from `https://github.com/apps/<slug>`) to `GITHUB_APP_SLUG`. Generate a private key and set its contents as `GITHUB_APP_PRIVATE_KEY`. Set `GITHUB_APP_SETUP_URL` to the exact Setup URL above. The callback URL is for sign-in; the Setup URL is for the separate App installation flow.
 
 See GitHub’s [registration instructions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) and [user authorization flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app).
 
@@ -67,6 +67,8 @@ The backend reads the root `.env` or process environment and validates it at sta
 | Timeouts, TTLs, rate limits | All [defaults and units](docs/redis.md#configuration) are listed in `.env.example` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub App client credentials |
 | `GITHUB_CALLBACK_URL` | Exact value of `BACKEND_URL` followed by `/auth/github/callback` |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY` | App API credentials used to validate installations and mint installation tokens |
+| `GITHUB_APP_SETUP_URL` | Exact value of `BACKEND_URL` followed by `/github/installations/callback` |
 | `SESSION_SECRET` | HMAC key for session and login-attempt lookups |
 | `TOKEN_ENCRYPTION_KEY` | AES-256-GCM key for stored GitHub access tokens |
 
@@ -82,6 +84,18 @@ Use origins without a trailing slash or path. Keep the frontend and API on the s
 | GET | `/auth/github/callback` | Validates and consumes the attempt, exchanges the code, retrieves the user, and redirects to the dashboard or a safe login error |
 | GET | `/auth/me` | Returns `{ user: { githubId, username, avatarUrl, profileUrl }, expiresAt }` or 401 |
 | POST | `/auth/logout` | Destroys the session, clears cookies, and returns 204. Requires the configured frontend `Origin` and `X-MergeGuard-CSRF: 1` |
+| GET | `/github/installations/start?organizationId=...` | Starts a state-bound GitHub App installation for an organization the user can manage |
+| GET | `/github/installations/callback` | Verifies the returned installation against both the signed-in user and the GitHub App |
+| GET | `/github/installations?organizationId=...` | Lists this user's available installations and their status for a MergeGuard organization |
+| GET | `/github/installations/:installationId/repositories?organizationId=...` | Lists repositories accessible to a connected installation |
+| POST | `/github/organizations/:organizationId/repositories` | Connects a selected repository after revalidating its installation access |
+| GET | `/github/organizations/:organizationId/repositories` | Lists repositories connected to an organization |
+| GET | `/github/repositories/:repositoryId` | Returns connected repository details |
+| DELETE | `/github/repositories/:repositoryId` | Disconnects a repository |
+| PATCH | `/github/repositories/:repositoryId/settings` | Saves MergeGuard repository policy settings; does not enforce GitHub merges |
+| POST | `/github/repositories/:repositoryId/sync` | Refreshes repository metadata and detects removed or revoked access |
+
+GitHub sign-in does not install the GitHub App. An organization OWNER or ADMIN must start the installation flow and then select repositories explicitly. Only repositories visible through that installation can be connected. MergeGuard settings are configuration only in this phase and do not prevent direct GitHub merges.
 
 - The login attempt expires after ten minutes. Redis atomically consumes a one-time marker bound to OAuth state and the browser’s PKCE verifier. New attempts fall back to MongoDB if Redis is unavailable. If a pending Redis attempt is lost, start login again.
 - The backend upserts profiles by unique GitHub ID. Each login issues a new opaque session cookie. MongoDB stores a keyed digest of the cookie value and an encrypted access token bound to that session and user. The app discards refresh tokens.

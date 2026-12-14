@@ -53,6 +53,10 @@ const schema = z
     GITHUB_CLIENT_ID: z.string().trim().min(1),
     GITHUB_CLIENT_SECRET: z.string().trim().min(1),
     GITHUB_CALLBACK_URL: webUrl,
+    GITHUB_APP_ID: z.string().regex(/^\d+$/),
+    GITHUB_APP_SLUG: z.string().regex(/^[a-zA-Z0-9-]+$/),
+    GITHUB_APP_PRIVATE_KEY: z.string().min(1).transform((value) => value.replaceAll("\\n", "\n")),
+    GITHUB_APP_SETUP_URL: webUrl,
     SESSION_SECRET: secret,
     TOKEN_ENCRYPTION_KEY: secret,
   })
@@ -62,6 +66,13 @@ const schema = z
         code: "custom",
         path: ["GITHUB_CALLBACK_URL"],
         message: "Callback must match the backend",
+      });
+    }
+    if (config.GITHUB_APP_SETUP_URL !== config.BACKEND_URL + "/github/installations/callback") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["GITHUB_APP_SETUP_URL"],
+        message: "Setup URL must match the backend",
       });
     }
     if (config.NODE_ENV === "production") {

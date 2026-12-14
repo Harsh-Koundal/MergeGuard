@@ -12,6 +12,7 @@ export function requireSession(sessions: SessionService, github: GitHubService):
         const profile = await github.profile(session.token, session.key);
         if (profile.githubId === session.githubId && session.expiresAt.getTime() > Date.now()) {
           res.locals.user = profile;
+          res.locals.githubToken = session.token;
           res.locals.expiresAt = session.expiresAt;
           return next();
         }

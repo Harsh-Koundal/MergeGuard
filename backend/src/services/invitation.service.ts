@@ -15,7 +15,7 @@ function hash(token: string) {
 }
 
 function pending() {
-  return {status:"PENDING",expiresAt:{$gt:new Date()}};
+  return {status:"PENDING" as const,expiresAt:{$gt:new Date()}};
 }
 
 export function invitationService(config: Config, cache: CacheService) {
@@ -81,7 +81,7 @@ export function invitationService(config: Config, cache: CacheService) {
     },
 
     async respond(userId: string, token: string, accept: boolean) {
-      const filter = {tokenHash:hash(token),invitedUserId:userId,status:"PENDING"};
+      const filter = {tokenHash:hash(token),invitedUserId:userId,status:"PENDING" as const};
       const initial = await Invitation.findOne(filter).select("organizationId").lean();
       if (!initial) throw new HttpError(404,"invitation_not_found");
       const organizationId = initial.organizationId.toString();

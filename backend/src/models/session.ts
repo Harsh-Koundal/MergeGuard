@@ -18,3 +18,13 @@ export const LoginAttempt = model(
     expiresAt: { type: Date, required: true, expires: 0 },
   }),
 );
+
+export const InstallationAttempt = model(
+  "InstallationAttempt",
+  new Schema({
+    _id: { type: String, required: true },
+    organizationId: { type: Schema.Types.ObjectId, ref: "Organization", required: true },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    expiresAt: { type: Date, required: true, expires: 0 },
+  }),
+);
