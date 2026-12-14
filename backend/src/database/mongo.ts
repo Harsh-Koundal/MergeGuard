@@ -7,6 +7,9 @@ import { OrganizationInvitation } from "../models/organization-invitation.js";
 import { GitHubInstallation } from "../models/github-installation.js";
 import { InstallationAttempt } from "../models/session.js";
 import { Repository } from "../models/repository.js";
+import { PullRequest } from "../models/pull-request.js";
+import { WebhookDelivery } from "../models/webhook-delivery.js";
+import { MergeAudit } from "../models/merge-audit.js";
 
 export async function connectDatabase(uri: string) {
   mongoose.set("bufferCommands", false);
@@ -16,5 +19,8 @@ export async function connectDatabase(uri: string) {
   // Ensure the unique identity constraint and TTL indexes exist before serving.
   await Promise.all([User.init(), AuthSession.init(), LoginAttempt.init(),
     Organization.init(), OrganizationMember.init(), OrganizationInvitation.init()]);
-  await Promise.all([GitHubInstallation.init(), InstallationAttempt.init(), Repository.init()]);
+  await Promise.all([
+    GitHubInstallation.init(), InstallationAttempt.init(), Repository.init(),
+    PullRequest.init(), WebhookDelivery.init(), MergeAudit.init(),
+  ]);
 }

@@ -34,11 +34,13 @@ export function errorHandler(frontend: string): ErrorRequestHandler {
     if (res.headersSent) return next(error);
     const { status, code } = publicError(error);
     if (status >= 500) console.error("Request failed", code);
-    if (
-      req.route?.path === "/github/callback" ||
-      req.route?.path === "/github" ||
-      req.route?.path === "/installations/callback"
-    ) {
+    const pathname = req.originalUrl.split("?", 1)[0];
+    const authRedirect =
+      (pathname === "/auth/github/callback" && req.route?.path === "/github/callback") ||
+      (pathname === "/auth/github" && req.route?.path === "/github");
+    const installationRedirect =
+      pathname === "/github/installations/callback" && req.route?.path === "/installations/callback";
+    if (authRedirect || installationRedirect) {
       return res.redirect(303, frontend + "/login?error=" + code);
     }
     res.status(status).json({ error: code });

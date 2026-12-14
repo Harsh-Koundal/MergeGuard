@@ -15,10 +15,12 @@ export function RepositoryDetails() {
   const [canManage, setCanManage] = useState(false);
   const [branches, setBranches] = useState("");
   const [mergeUsers, setMergeUsers] = useState<string[]>([]);
+  const [reviewUsers, setReviewUsers] = useState<string[]>([]);
   const [administrators, setAdministrators] = useState<string[]>([]);
+  const [requiredApprovals, setRequiredApprovals] = useState(1);
+  const [requiredChecks, setRequiredChecks] = useState("");
   const [permission, setPermission] = useState<Repository["settings"]["defaultMergePermission"]>("ALL_MEMBERS");
   const [enabled, setEnabled] = useState(false);
-  const [auditLogging, setAuditLogging] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -37,10 +39,12 @@ export function RepositoryDetails() {
         setCanManage(organization.organization.role === "OWNER" || organization.organization.role === "ADMIN");
         setBranches(result.repository.settings.protectedBranches.join("\n"));
         setMergeUsers(result.repository.settings.mergeUsers);
+        setReviewUsers(result.repository.settings.reviewUsers);
         setAdministrators(result.repository.settings.administrators);
+        setRequiredApprovals(result.repository.settings.requiredApprovals);
+        setRequiredChecks(result.repository.settings.requiredChecks.join("\n"));
         setPermission(result.repository.settings.defaultMergePermission);
         setEnabled(result.repository.settings.mergeGuardEnabled);
-        setAuditLogging(result.repository.settings.auditLogging);
       })
       .catch(() => { if (active) setError("Could not load repository settings."); });
     return () => { active = false; };
@@ -60,9 +64,11 @@ export function RepositoryDetails() {
         mergeGuardEnabled: enabled,
         protectedBranches: branches.split("\n").map((branch) => branch.trim()).filter(Boolean),
         mergeUsers,
+        reviewUsers,
         administrators,
+        requiredApprovals,
+        requiredChecks: requiredChecks.split("\n").map((check) => check.trim()).filter(Boolean),
         defaultMergePermission: permission,
-        auditLogging,
       });
       setRepository(result.repository);
       setSaved(true);
@@ -102,7 +108,7 @@ export function RepositoryDetails() {
       <form onSubmit={(event) => void save(event)}>
         <h2>Repository settings</h2>
         <p className="notice policy-notice">
-          These settings record MergeGuard policy only. They do not block direct merges on GitHub; merge enforcement is not available in this phase.
+          Controlled merges require GitHub branch protection on each listed branch. Enforce the rule for administrators and restrict pushes to the MergeGuard App only. Until that is configured, GitHub may still allow direct merges.
         </p>
         <label className="check-row">
           <input type="checkbox" checked={enabled} disabled={!canManage} onChange={(event) => setEnabled(event.target.checked)} />
@@ -132,6 +138,20 @@ export function RepositoryDetails() {
           ))}
         </fieldset>
         <fieldset>
+          <legend>Users who can review</legend>
+          {members.map((member) => (
+            <label className="check-row" key={member.userId}>
+              <input
+                type="checkbox"
+                checked={reviewUsers.includes(member.userId)}
+                disabled={!canManage}
+                onChange={() => toggleUser(setReviewUsers, reviewUsers, member.userId)}
+              />
+              @{member.username}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
           <legend>Repository administrators</legend>
           {members.map((member) => (
             <label className="check-row" key={member.userId}>
@@ -152,10 +172,26 @@ export function RepositoryDetails() {
           <option value="ADMINS_ONLY">Administrators only</option>
           <option value="NONE">Nobody</option>
         </select>
-        <label className="check-row">
-          <input type="checkbox" checked={auditLogging} disabled={!canManage} onChange={(event) => setAuditLogging(event.target.checked)} />
-          Enable audit logging
-        </label>
+        <label htmlFor="required-approvals">Required approvals</label>
+        <input
+          id="required-approvals"
+          type="number"
+          min={0}
+          max={6}
+          value={requiredApprovals}
+          disabled={!canManage}
+          onChange={(event) => setRequiredApprovals(Number(event.target.value))}
+        />
+        <label htmlFor="required-checks">Required CI checks</label>
+        <textarea
+          id="required-checks"
+          rows={3}
+          value={requiredChecks}
+          disabled={!canManage}
+          onChange={(event) => setRequiredChecks(event.target.value)}
+          placeholder="One GitHub check name per line"
+        />
+        <p className="notice">Merge requests and authorization failures are always recorded in the audit log.</p>
         {error && <p className="alert" role="alert">{error}</p>}
         {saved && <p className="success" role="status">Settings saved.</p>}
         {canManage && <button className="small-primary" disabled={busy}>{busy ? "Saving…" : "Save settings"}</button>}

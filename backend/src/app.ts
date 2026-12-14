@@ -11,6 +11,8 @@ import { errorHandler, logRequest } from "./middleware/http.js";
 import { authRoutes } from "./routes/auth.js";
 import { githubRoutes } from "./routes/github.js";
 import { organizationRoutes } from "./routes/organizations.js";
+import { githubWebhookRoutes } from "./routes/webhooks.js";
+import { mergeRoutes } from "./routes/merges.js";
 import { githubService } from "./services/github.js";
 import { githubAppService } from "./services/github-app.js";
 import { cacheService } from "./services/cache.service.js";
@@ -56,6 +58,7 @@ export function createApp(config: Config, request = fetch, redis = new RedisConn
     ["/github/installations/start", "/organizations", "/repositories"],
     rateLimitMiddleware(limits, "sensitive"),
   );
+  app.use("/webhooks", githubWebhookRoutes(config));
   app.use(csrfProtection(config.FRONTEND_URL));
   app.use(express.json({ limit: "16kb" }));
 
@@ -77,7 +80,9 @@ export function createApp(config: Config, request = fetch, redis = new RedisConn
   );
   const github = githubService(config, cache, request);
   const sessions = sessionService(config, redis, cache);
-  app.use("/github", githubRoutes(config, sessions, github, githubAppService(config, request)));
+  const githubApp = githubAppService(config, request);
+  app.use("/github", githubRoutes(config, sessions, github, githubApp));
+  app.use("/repositories", mergeRoutes(config, sessions, github, githubApp));
   app.use("/organizations", organizationRoutes(config, sessions, github, cache));
 
   if (production && config.FRONTEND_URL === config.BACKEND_URL) {

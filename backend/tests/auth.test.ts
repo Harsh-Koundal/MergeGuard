@@ -24,6 +24,7 @@ const env = {
   GITHUB_CALLBACK_URL: backend + "/auth/github/callback",
   GITHUB_APP_ID: "123456",
   GITHUB_APP_SLUG: "mergeguard-test",
+  GITHUB_WEBHOOK_SECRET: randomBytes(32).toString("hex"),
   GITHUB_APP_SETUP_URL: backend + "/github/installations/callback",
   GITHUB_APP_PRIVATE_KEY: "test-private-key",
   SESSION_SECRET: randomBytes(32).toString("hex"),

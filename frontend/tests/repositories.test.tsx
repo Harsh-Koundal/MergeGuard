@@ -23,9 +23,12 @@ const repository: Repository = {
     mergeGuardEnabled: false,
     protectedBranches: [],
     mergeUsers: [],
+    reviewUsers: [],
     administrators: [],
     defaultMergePermission: "ALL_MEMBERS",
     auditLogging: true,
+    requiredApprovals: 1,
+    requiredChecks: [],
   },
 };
 let connected = false;

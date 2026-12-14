@@ -21,9 +21,14 @@ export const repositorySettings = z
       .refine((branches) => new Set(branches.map((branch) => branch.toLowerCase())).size === branches.length)
       .optional(),
     mergeUsers: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/)).max(500).optional(),
+    reviewUsers: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/)).max(500).optional(),
     administrators: z.array(z.string().regex(/^[0-9a-fA-F]{24}$/)).max(500).optional(),
     defaultMergePermission: z.enum(["ALL_MEMBERS", "ASSIGNED_USERS", "ADMINS_ONLY", "NONE"]).optional(),
     auditLogging: z.boolean().optional(),
+    requiredApprovals: z.number().int().min(0).max(6).optional(),
+    requiredChecks: z.array(z.string().trim().min(1).max(255)).max(100)
+      .refine((checks) => new Set(checks.map((check) => check.toLowerCase())).size === checks.length)
+      .optional(),
   })
   .refine((settings) => Object.keys(settings).length > 0);
 

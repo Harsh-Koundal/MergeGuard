@@ -56,6 +56,7 @@ const schema = z
     GITHUB_APP_ID: z.string().regex(/^\d+$/),
     GITHUB_APP_SLUG: z.string().regex(/^[a-zA-Z0-9-]+$/),
     GITHUB_APP_PRIVATE_KEY: z.string().min(1).transform((value) => value.replaceAll("\\n", "\n")),
+    GITHUB_WEBHOOK_SECRET: z.string().min(32),
     GITHUB_APP_SETUP_URL: webUrl,
     SESSION_SECRET: secret,
     TOKEN_ENCRYPTION_KEY: secret,

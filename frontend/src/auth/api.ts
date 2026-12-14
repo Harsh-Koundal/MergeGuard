@@ -87,9 +87,12 @@ export type Repository = {
     mergeGuardEnabled: boolean;
     protectedBranches: string[];
     mergeUsers: string[];
+    reviewUsers: string[];
     administrators: string[];
     defaultMergePermission: "ALL_MEMBERS" | "ASSIGNED_USERS" | "ADMINS_ONLY" | "NONE";
     auditLogging: boolean;
+    requiredApprovals: number;
+    requiredChecks: string[];
   };
 };
 
@@ -164,6 +167,12 @@ export const repositoryApi = {
       method: "PATCH",
       body: JSON.stringify(settings),
     });
+  },
+  async mergePullRequest(id: string, number: number) {
+    return api<{ merge: { merged: true; sha: string; targetBranch: string; auditId: string } }>(
+      `/repositories/${encodeURIComponent(id)}/pull-requests/${number}/merge`,
+      { method: "POST", body: JSON.stringify({}) },
+    );
   },
   async sync(id: string) {
     return api<{ repository: Repository }>(`/github/repositories/${encodeURIComponent(id)}/sync`, {

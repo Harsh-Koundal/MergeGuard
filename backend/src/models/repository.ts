@@ -5,6 +5,7 @@ const settings = new Schema(
     mergeGuardEnabled: { type: Boolean, default: false, required: true },
     protectedBranches: { type: [String], default: [] },
     mergeUsers: [{ type: Schema.Types.ObjectId, ref: "User" }],
+    reviewUsers: [{ type: Schema.Types.ObjectId, ref: "User" }],
     administrators: [{ type: Schema.Types.ObjectId, ref: "User" }],
     defaultMergePermission: {
       type: String,
@@ -13,6 +14,8 @@ const settings = new Schema(
       required: true,
     },
     auditLogging: { type: Boolean, default: true, required: true },
+    requiredApprovals: { type: Number, min: 0, max: 6, default: 1, required: true },
+    requiredChecks: { type: [String], default: [] },
   },
   { _id: false },
 );

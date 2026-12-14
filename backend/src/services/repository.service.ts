@@ -30,6 +30,7 @@ function serialize(row: InstanceType<typeof Repository>) {
     settings: {
       ...settings,
       mergeUsers: settings.mergeUsers.map(String),
+      reviewUsers: settings.reviewUsers.map(String),
       administrators: settings.administrators.map(String),
     },
     createdAt: row.createdAt,
@@ -206,7 +207,7 @@ export function repositoryService(github: GitHubAppService) {
         connectionStatus: { $ne: "disconnected" },
       });
       if (!row) throw new HttpError(404, "repository_not_found");
-      for (const key of ["mergeUsers", "administrators"] as const) {
+      for (const key of ["mergeUsers", "reviewUsers", "administrators"] as const) {
         const users = settings[key];
         if (Array.isArray(users)) {
           const uniqueUsers = [...new Set(users.map(String))];
@@ -217,7 +218,7 @@ export function repositoryService(github: GitHubAppService) {
           if (count !== uniqueUsers.length) throw new HttpError(400, "invalid_organization_user");
         }
       }
-      row.set("settings", { ...row.toObject().settings, ...settings });
+      row.set("settings", { ...row.toObject().settings, ...settings, auditLogging: true });
       await row.save();
       return serialize(row);
     },

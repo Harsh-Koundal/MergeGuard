@@ -1,6 +1,6 @@
 # MergeGuard
 
-MergeGuard supports GitHub sign-in, a protected dashboard, and logout. The React frontend and Express API use TypeScript and npm workspaces. MongoDB owns users and encrypted sessions. Redis provides temporary OAuth state, profile caching, and shared request limits. See the [Redis integration guide](docs/redis.md) for the failure modes and reusable cache and state APIs.
+MergeGuard supports GitHub sign-in, repository policy settings, signed GitHub webhooks, and a server controlled pull request merge endpoint. The React frontend and Express API use TypeScript and npm workspaces. MongoDB owns users, encrypted sessions, webhook receipts, pull request metadata, and merge audit records. Redis provides temporary OAuth state, profile caching, and shared request limits. See the [Redis integration guide](docs/redis.md) for the failure modes and reusable cache and state APIs.
 
 ## Local setup
 
@@ -26,8 +26,9 @@ If Redis is already running, set `REDIS_URL` to that development instance and st
 
 1. Open [GitHub App settings](https://github.com/settings/apps) and choose **New GitHub App**. Give the app a unique name.
 2. Set **Homepage URL** to `http://localhost:5173`, **Callback URL** to `http://localhost:4000/auth/github/callback`, and **Setup URL** to `http://localhost:4000/github/installations/callback`.
-3. Keep user access token expiration enabled. Leave **Request user authorization (OAuth) during installation** and **Enable Device Flow** unchecked. Grant **Repository permissions → Metadata: Read-only**. This is the only permission needed to list repositories. Clear **Active** under **Webhook**; repository access changes are detected when a repository is synchronized.
-4. Create the app. Copy the **Client ID** into `GITHUB_CLIENT_ID`, create a **Client secret** for `GITHUB_CLIENT_SECRET`, copy the numeric **App ID** to `GITHUB_APP_ID`, and copy the app's URL slug (from `https://github.com/apps/<slug>`) to `GITHUB_APP_SLUG`. Generate a private key and set its contents as `GITHUB_APP_PRIVATE_KEY`. Set `GITHUB_APP_SETUP_URL` to the exact Setup URL above. The callback URL is for sign-in; the Setup URL is for the separate App installation flow.
+3. Keep user access token expiration enabled. Leave **Request user authorization (OAuth) during installation** and **Enable Device Flow** unchecked. Grant these repository permissions: **Metadata: Read-only**, **Contents: Read and write**, **Pull requests: Read and write**, **Checks: Read-only**, **Commit statuses: Read-only**, and **Administration: Read-only**. Contents and Pull requests let the installed App merge through GitHub; the read permissions let MergeGuard inspect protection, reviews, and CI results.
+4. Enable the App webhook. Set its URL to `http://localhost:4000/webhooks/github`, choose a random secret for `GITHUB_WEBHOOK_SECRET`, and subscribe to **Pull request**, **Installation**, and **Installation repositories** events. Use the public HTTPS backend URL outside local development.
+5. Create the app. Copy the **Client ID** into `GITHUB_CLIENT_ID`, create a **Client secret** for `GITHUB_CLIENT_SECRET`, copy the numeric **App ID** to `GITHUB_APP_ID`, and copy the app's URL slug (from `https://github.com/apps/<slug>`) to `GITHUB_APP_SLUG`. Generate a private key and set its contents as `GITHUB_APP_PRIVATE_KEY`. Set `GITHUB_APP_SETUP_URL` to the exact Setup URL above. The callback URL is for sign-in; the Setup URL is for the separate App installation flow.
 
 See GitHub’s [registration instructions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) and [user authorization flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app).
 
@@ -69,6 +70,7 @@ The backend reads the root `.env` or process environment and validates it at sta
 | `GITHUB_CALLBACK_URL` | Exact value of `BACKEND_URL` followed by `/auth/github/callback` |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY` | App API credentials used to validate installations and mint installation tokens |
 | `GITHUB_APP_SETUP_URL` | Exact value of `BACKEND_URL` followed by `/github/installations/callback` |
+| `GITHUB_WEBHOOK_SECRET` | At least 32 characters; must match the GitHub App webhook secret |
 | `SESSION_SECRET` | HMAC key for session and login-attempt lookups |
 | `TOKEN_ENCRYPTION_KEY` | AES-256-GCM key for stored GitHub access tokens |
 
@@ -84,6 +86,7 @@ Use origins without a trailing slash or path. Keep the frontend and API on the s
 | GET | `/auth/github/callback` | Validates and consumes the attempt, exchanges the code, retrieves the user, and redirects to the dashboard or a safe login error |
 | GET | `/auth/me` | Returns `{ user: { githubId, username, avatarUrl, profileUrl }, expiresAt }` or 401 |
 | POST | `/auth/logout` | Destroys the session, clears cookies, and returns 204. Requires the configured frontend `Origin` and `X-MergeGuard-CSRF: 1` |
+| POST | `/webhooks/github` | Verifies GitHub's raw body signature and processes pull request and installation events idempotently |
 | GET | `/github/installations/start?organizationId=...` | Starts a state-bound GitHub App installation for an organization the user can manage |
 | GET | `/github/installations/callback` | Verifies the returned installation against both the signed-in user and the GitHub App |
 | GET | `/github/installations?organizationId=...` | Lists this user's available installations and their status for a MergeGuard organization |
@@ -92,10 +95,19 @@ Use origins without a trailing slash or path. Keep the frontend and API on the s
 | GET | `/github/organizations/:organizationId/repositories` | Lists repositories connected to an organization |
 | GET | `/github/repositories/:repositoryId` | Returns connected repository details |
 | DELETE | `/github/repositories/:repositoryId` | Disconnects a repository |
-| PATCH | `/github/repositories/:repositoryId/settings` | Saves MergeGuard repository policy settings; does not enforce GitHub merges |
+| PATCH | `/github/repositories/:repositoryId/settings` | Saves repository merge permissions, protected branch names, approval count, and CI check policies |
 | POST | `/github/repositories/:repositoryId/sync` | Refreshes repository metadata and detects removed or revoked access |
+| POST | `/repositories/:repositoryId/pull-requests/:number/merge` | Authenticates a MergeGuard user, checks repository policy and GitHub protection, then merges with an installation token held only by the backend |
 
-GitHub sign-in does not install the GitHub App. An organization OWNER or ADMIN must start the installation flow and then select repositories explicitly. Only repositories visible through that installation can be connected. MergeGuard settings are configuration only in this phase and do not prevent direct GitHub merges.
+GitHub sign-in does not install the GitHub App. An organization OWNER or ADMIN must start the installation flow and then select repositories explicitly. Only repositories visible through that installation can be connected.
+
+### Merge enforcement and access model
+
+MergeGuard authorizes each merge request on the backend. Organization owners receive `OWNER`, organization admins receive `ADMIN`, repository administrators receive `ADMIN`, selected merge users receive `MERGE`, selected review users receive `REVIEW`, and organization members otherwise receive `VIEW`. The repository default can also grant `MERGE` to all members or restrict it to assigned users or administrators. Client supplied roles are ignored.
+
+For each managed target branch, configure GitHub classic branch protection with **Require a pull request before merging**, **Do not allow bypassing the above settings**, **Enforce for administrators**, and **Restrict who can push to matching branches**. The MergeGuard GitHub App must be the only allowed push actor; leave the allowed users and teams lists empty. Do not add users, teams, or other apps to pull request review bypass allowances. The merge endpoint verifies this configuration, requires the target branch to be listed in MergeGuard settings, checks configured approvals and CI checks, verifies GitHub reports the pull request as clean and mergeable, and submits the merge with a server side installation token. It also rejects branches with active GitHub rulesets because their bypass actors can be configured separately from classic branch protection. GitHub's `Contents: write` permission is required for the App to be the protected branch push actor and merge pull requests. See GitHub's [protected branch API](https://docs.github.com/en/rest/branches/branch-protection), [rules for a branch API](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch), and [protected branch behavior](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches).
+
+Ordinary contributors can keep read or write access for collaboration, but must not be listed as protected branch push actors or branch protection bypass actors. Repository administrators remain trusted: they can change or remove GitHub protection. The endpoint fails closed if protection is missing, incomplete, or grants another push actor access. Merge enforcement currently requires organization-owned repositories with classic branch protection restrictions that expose the MergeGuard App as the sole push actor.
 
 - The login attempt expires after ten minutes. Redis atomically consumes a one-time marker bound to OAuth state and the browser’s PKCE verifier. New attempts fall back to MongoDB if Redis is unavailable. If a pending Redis attempt is lost, start login again.
 - The backend upserts profiles by unique GitHub ID. Each login issues a new opaque session cookie. MongoDB stores a keyed digest of the cookie value and an encrypted access token bound to that session and user. The app discards refresh tokens.
