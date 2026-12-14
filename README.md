@@ -1,23 +1,26 @@
 # MergeGuard
 
-MergeGuard currently supports GitHub sign-in, a protected dashboard with the signed-in profile and session expiry, and logout. The React frontend and Express API use TypeScript and npm workspaces. MongoDB stores users, short-lived login attempts, and sessions.
+MergeGuard supports GitHub sign-in, a protected dashboard, and logout. The React frontend and Express API use TypeScript and npm workspaces. MongoDB owns users and encrypted sessions. Redis provides temporary OAuth state, profile caching, and shared request limits. See the [Redis integration guide](docs/redis.md) for the failure modes and reusable cache and state APIs.
 
 ## Local setup
 
-Use Node.js 24.15+ on the 24.x line or Node.js 26+, npm, and a running MongoDB instance. Run the commands below from the repository root.
+Use Node.js 24.15+ on the 24.x line or Node.js 26+, npm, and Docker Compose or your own MongoDB and Redis services. Run the commands below from the repository root.
 
 ```sh
 npm ci
 cp .env.example .env
 ```
 
-The default database URL is `mongodb://127.0.0.1:27017/mergeguard`. To start a local development database with Docker, you can use the following command. It binds MongoDB to loopback and stores data in a named volume.
+For a new local setup, start MongoDB 8 and Redis 8 on loopback. Compose persists MongoDB data in a named volume. The Redis service is disposable and capped at 128 MiB.
 
 ```sh
-docker run --name mergeguard-mongo -d -p 127.0.0.1:27017:27017 -v mergeguard-data:/data/db mongo:8
+docker compose up -d --wait
+docker compose ps
 ```
 
-If you already have MongoDB, set `MONGODB_URI` in `.env` to the connection string for your database. The database account needs permission to create collections and indexes.
+If you already have a MongoDB database, keep its `MONGODB_URI` and start only Redis with `docker compose up -d --wait redis`. The MongoDB account needs permission to create collections and indexes. Existing sessions remain valid with the same database and keys.
+
+If Redis is already running, set `REDIS_URL` to that development instance and start only MongoDB with `docker compose up -d --wait mongo` if needed. For an isolated Redis on a different port, set `REDIS_HOST_PORT=6380` and `REDIS_URL=redis://127.0.0.1:6380` in `.env` before starting Compose. Use `docker compose down` to stop the Compose services.
 
 ### Register a GitHub App
 
@@ -38,7 +41,7 @@ openssl rand -hex 32
 npm run dev
 ```
 
-Open [MergeGuard](http://localhost:5173). The [API health check](http://localhost:4000/health) should return `{"status":"ok"}`. Use `localhost` consistently for browser URLs. Switching between `localhost` and `127.0.0.1` can prevent cookies from reaching the callback.
+Open [MergeGuard](http://localhost:5173). The [API health check](http://localhost:4000/health) should return `{"status":"ok","redis":"up"}` with both services running. Use `localhost` consistently for browser URLs. Switching between `localhost` and `127.0.0.1` can prevent cookies from reaching the callback.
 
 ### Verify with your GitHub account
 
@@ -58,6 +61,10 @@ The backend reads the root `.env` or process environment and validates it at sta
 | `FRONTEND_URL` | Browser origin for CORS, CSRF validation, and redirects |
 | `BACKEND_URL` | Public API origin used by the browser |
 | `MONGODB_URI` | Database connection string including database name |
+| `REDIS_URL` | Redis connection URL, e.g. `redis://127.0.0.1:6379`. Omit this variable to use MongoDB login attempts and process-local rate limits |
+| `REDIS_PREFIX` | Deployment key namespace, default `mergeguard` |
+| `REDIS_HOST_PORT` | Host port used only by Docker Compose |
+| Timeouts, TTLs, rate limits | All [defaults and units](docs/redis.md#configuration) are listed in `.env.example` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub App client credentials |
 | `GITHUB_CALLBACK_URL` | Exact value of `BACKEND_URL` followed by `/auth/github/callback` |
 | `SESSION_SECRET` | HMAC key for session and login-attempt lookups |
@@ -69,16 +76,18 @@ Use origins without a trailing slash or path. Keep the frontend and API on the s
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/health` | Reports MongoDB connection readiness with 200 or 503 |
+| GET | `/health` | Returns 200 when MongoDB is connected, including `degraded` during a Redis outage. Returns 503 if MongoDB is down |
+| GET | `/health/redis` | Pings Redis and returns 200 for `up`, 503 for `down` or `disabled` |
 | GET | `/auth/github` | Starts GitHub authorization with random state and S256 PKCE |
 | GET | `/auth/github/callback` | Validates and consumes the attempt, exchanges the code, retrieves the user, and redirects to the dashboard or a safe login error |
 | GET | `/auth/me` | Returns `{ user: { githubId, username, avatarUrl, profileUrl }, expiresAt }` or 401 |
 | POST | `/auth/logout` | Destroys the session, clears cookies, and returns 204. Requires the configured frontend `Origin` and `X-MergeGuard-CSRF: 1` |
 
-- The login attempt expires after ten minutes. MongoDB atomically consumes the digest of the state and browser-bound PKCE verifier. Starting another login in the same browser replaces the verifier cookie.
+- The login attempt expires after ten minutes. Redis atomically consumes a one-time marker bound to OAuth state and the browser’s PKCE verifier. New attempts fall back to MongoDB if Redis is unavailable. If a pending Redis attempt is lost, start login again.
 - The backend upserts profiles by unique GitHub ID. Each login issues a new opaque session cookie. MongoDB stores a keyed digest of the cookie value and an encrypted access token bound to that session and user. The app discards refresh tokens.
 - Sessions expire after eight hours or at GitHub token expiry, whichever comes first. Requests enforce expiry independently of MongoDB TTL cleanup. Users sign in again after expiry. Rotating either server key invalidates existing sessions.
-- Each protected request checks the token against GitHub. Revocation or an identity mismatch ends the session. Temporary GitHub failures return 502 and preserve the session for retry. Logout remains independent of GitHub availability.
+- Each protected request checks the token against GitHub. If GitHub returns an ETag, subsequent requests can reuse a cached public profile after GitHub confirms it is unchanged. Revocation or an identity mismatch ends the session. Temporary GitHub failures return 502 and preserve the session for retry. Logout remains independent of GitHub availability.
+- Limits default to 30 sign-in requests, 120 general API reads, and 15 sensitive operations per client per minute. A 429 response includes `Retry-After` in seconds.
 - Cookies are HttpOnly, host-only, and Secure over HTTPS. The frontend stores no tokens in browser storage. Unsafe requests require a matching Origin and a custom header. The OAuth callback uses state and PKCE. Request logs omit query strings, headers, and bodies.
 
 ## Tests and builds
@@ -91,19 +100,26 @@ npm run build
 
 Tests use generated keys, simulated GitHub responses, and a disposable MongoDB instance. They require no GitHub credentials or local development database. The first test run downloads a MongoDB binary. For offline runs, set `MONGOMS_SYSTEM_BINARY` to an installed `mongod` executable. The test process must be able to open loopback ports.
 
+Run the separate integration suite against a development Redis server. It uses a random test namespace and expiring keys. The default endpoint is `redis://127.0.0.1:6379`. Supply `TEST_REDIS_URL` in the shell to change it.
+
+```sh
+npm run test:redis
+```
+
 To run the browser test, set `CHROMIUM_PATH` to a local Chrome or Chromium executable or install Playwright’s Chromium with `npx playwright-core install chromium`.
 
 ```sh
 npm run test:browser
 ```
 
-The browser test starts Vite, Express, and temporary MongoDB, intercepts GitHub authorization, and checks login, refresh, logout, direct navigation, and revocation. Set `SCREENSHOT_DIR` to capture the desktop and mobile views.
+The browser test starts Vite, Express, and temporary MongoDB, intercepts GitHub authorization, and checks login, refresh, logout, direct navigation, and revocation. To include Redis, run `TEST_REDIS_URL=redis://127.0.0.1:6379 npm run test:browser`. Set `SCREENSHOT_DIR` to capture desktop and mobile views.
 
 ## Production
 
 1. Set `NODE_ENV=production`, register the exact HTTPS callback in GitHub, and provide production credentials through the deployment environment. Use a protected MongoDB deployment and keep the session and encryption keys consistent across instances.
 2. For one origin, set both URL variables to the same HTTPS origin. Run `npm ci` with development dependencies available, then `npm run build` and `npm start`. Express serves the compiled frontend including direct requests to `/login` and `/dashboard`. For separate same-site origins, build with the public `BACKEND_URL` and host `frontend/dist` on the frontend origin with SPA fallback to `index.html`.
-3. Terminate TLS at a reverse proxy on the same host and forward requests to `127.0.0.1:PORT`. Overwrite `X-Forwarded-Proto` with the actual scheme, redirect HTTP traffic to HTTPS at the proxy, and exclude callback queries and cookies from proxy logs. Express trusts only loopback proxies and rejects insecure production requests.
+3. Terminate TLS at a reverse proxy on the same host and forward requests to `127.0.0.1:PORT`. Overwrite `X-Forwarded-Proto` with the actual scheme and `X-Forwarded-For` with the verified client IP. Redirect HTTP to HTTPS and exclude callback queries and cookies from proxy logs. Express trusts only loopback proxies and rejects insecure production requests.
+4. Use a private Redis endpoint with authenticated TLS (`rediss://`), a memory limit, and a unique prefix shared by all API workers. Monitor `/health/redis` separately from MongoDB readiness.
 
 ## Project layout
 

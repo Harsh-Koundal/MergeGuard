@@ -5,6 +5,27 @@ import { z } from "zod";
 const webUrl = z.url({ protocol: /^https?$/ });
 const origin = webUrl.refine((value) => URL.canParse(value) && new URL(value).origin === value);
 const secret = z.string().regex(/^[a-fA-F0-9]{64}$/);
+const seconds = (value: number, max = 86400) =>
+  z.coerce.number().int().min(1).max(max).default(value);
+const limit = (value: number) => z.coerce.number().int().min(1).max(100_000).default(value);
+const redisUrl = z.url({ protocol: /^rediss?$/ }).refine((value) => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  try {
+    decodeURIComponent(url.username);
+    decodeURIComponent(url.password);
+  } catch {
+    return false;
+  }
+  return (
+    Boolean(url.hostname) &&
+    !url.search &&
+    !url.hash &&
+    /^\/?\d*$/.test(url.pathname) &&
+    url.port !== "0" &&
+    Number(url.pathname.slice(1)) <= 65535
+  );
+});
 const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]),
@@ -12,6 +33,23 @@ const schema = z
     FRONTEND_URL: origin,
     BACKEND_URL: origin,
     MONGODB_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\/[^\s]+$/),
+    REDIS_URL: redisUrl.optional(),
+    REDIS_PREFIX: z
+      .string()
+      .regex(/^[\w-]{1,48}$/)
+      .default("mergeguard"),
+    REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(100).max(10000).default(1500),
+    REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(50).max(5000).default(350),
+    CACHE_PROFILE_TTL_SECONDS: seconds(300),
+    CACHE_REPOSITORY_TTL_SECONDS: seconds(300),
+    CACHE_ORGANIZATION_TTL_SECONDS: seconds(120),
+    CACHE_PERMISSION_TTL_SECONDS: seconds(30, 300),
+    INVITATION_TTL_SECONDS: seconds(86400, 604800),
+    VERIFICATION_TTL_SECONDS: seconds(600, 1800),
+    RATE_LIMIT_WINDOW_SECONDS: seconds(60, 3600),
+    RATE_LIMIT_AUTH: limit(30),
+    RATE_LIMIT_API: limit(120),
+    RATE_LIMIT_SENSITIVE: limit(15),
     GITHUB_CLIENT_ID: z.string().trim().min(1),
     GITHUB_CLIENT_SECRET: z.string().trim().min(1),
     GITHUB_CALLBACK_URL: webUrl,

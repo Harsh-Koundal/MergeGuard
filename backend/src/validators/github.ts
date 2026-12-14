@@ -21,14 +21,21 @@ export const tokenResponse = z.object({
 });
 
 const httpsUrl = z.url({ protocol: /^https$/ });
+const githubUrl = httpsUrl.refine(
+  (value) => URL.canParse(value) && new URL(value).origin === "https://github.com",
+);
+export const publicProfile = z.object({
+  githubId: z.string().regex(/^\d+$/),
+  username: z.string().min(1).max(255),
+  avatarUrl: httpsUrl,
+  profileUrl: githubUrl,
+});
 export const githubUser = z
   .object({
     id: z.number().int().positive(),
     login: z.string().min(1).max(255),
     avatar_url: httpsUrl,
-    html_url: httpsUrl.refine(
-      (value) => URL.canParse(value) && new URL(value).origin === "https://github.com",
-    ),
+    html_url: githubUrl,
   })
   .transform(({ id, login, avatar_url, html_url }) => ({
     githubId: String(id),

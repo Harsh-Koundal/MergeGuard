@@ -4,14 +4,21 @@ import express from "express";
 import helmet from "helmet";
 import mongoose from "mongoose";
 import type { Config } from "./config/env.js";
+import { RedisConnection } from "./config/redis.js";
 import { csrfProtection } from "./middleware/auth.js";
+import { rateLimitMiddleware } from "./middleware/rate-limit.middleware.js";
 import { errorHandler, logRequest } from "./middleware/http.js";
 import { authRoutes } from "./routes/auth.js";
 import { githubService } from "./services/github.js";
+import { cacheService } from "./services/cache.service.js";
+import { rateLimitService } from "./services/rate-limit.service.js";
+import { sessionService } from "./services/sessions.js";
 import { HttpError } from "./utils/errors.js";
 
-export function createApp(config: Config, request = fetch) {
+export function createApp(config: Config, request = fetch, redis = new RedisConnection(config)) {
   const app = express();
+  const cache = cacheService(config, redis);
+  const limits = rateLimitService(config, redis);
   const production = config.NODE_ENV === "production";
   app.disable("x-powered-by");
   if (production) app.set("trust proxy", "loopback");
@@ -35,16 +42,31 @@ export function createApp(config: Config, request = fetch) {
       credentials: true,
       methods: ["GET", "POST"],
       allowedHeaders: ["X-MergeGuard-CSRF", "Content-Type"],
+      exposedHeaders: ["RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Retry-After"],
     }),
   );
+  app.use("/auth/github", rateLimitMiddleware(limits, "auth"));
+  app.use("/auth/logout", rateLimitMiddleware(limits, "sensitive"));
+  app.use(["/api", "/auth/me"], rateLimitMiddleware(limits));
   app.use(csrfProtection(config.FRONTEND_URL));
   app.use(express.json({ limit: "16kb" }));
 
-  app.get("/health", (_req, res) => {
+  app.get("/health", async (_req, res) => {
     const connected = mongoose.connection.readyState === 1;
-    res.status(connected ? 200 : 503).json({ status: connected ? "ok" : "unavailable" });
+    const state = await redis.health();
+    res.status(connected ? 200 : 503).json({
+      status: !connected ? "unavailable" : state === "down" ? "degraded" : "ok",
+      ...(state !== "disabled" && { redis: state }),
+    });
   });
-  app.use("/auth", authRoutes(config, githubService(config, request)));
+  app.get("/health/redis", async (_req, res) => {
+    const status = await redis.health();
+    res.status(status === "up" ? 200 : 503).json({ status });
+  });
+  app.use(
+    "/auth",
+    authRoutes(config, githubService(config, cache, request), sessionService(config, redis, cache)),
+  );
 
   if (production && config.FRONTEND_URL === config.BACKEND_URL) {
     const root = fileURLToPath(new URL("../../frontend/dist/", import.meta.url));

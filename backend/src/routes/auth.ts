@@ -3,11 +3,10 @@ import type { Config } from "../config/env.js";
 import { authController } from "../controllers/auth.js";
 import { requireSession } from "../middleware/auth.js";
 import type { GitHubService } from "../services/github.js";
-import { sessionService } from "../services/sessions.js";
+import type { SessionService } from "../services/sessions.js";
 
-export function authRoutes(config: Config, github: GitHubService) {
+export function authRoutes(config: Config, github: GitHubService, sessions: SessionService) {
   const router = Router();
-  const sessions = sessionService(config);
   const controller = authController(config.FRONTEND_URL, sessions, github);
 
   router.get("/github", controller.login);

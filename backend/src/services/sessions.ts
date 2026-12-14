@@ -1,14 +1,18 @@
 import { parseCookie } from "cookie";
 import type { CookieOptions, Request, Response } from "express";
 import type { Config } from "../config/env.js";
+import type { RedisConnection } from "../config/redis.js";
+import type { CacheService } from "./cache.service.js";
+import { LOGIN_SECONDS, temporaryState } from "./temporary-state.service.js";
 import { AuthSession, LoginAttempt } from "../models/session.js";
 import { challenge, decryptToken, digest, encryptToken, randomId } from "../utils/crypto.js";
 import { randomValue } from "../validators/github.js";
 
-const LOGIN_TTL = 10 * 60_000;
+const LOGIN_TTL = LOGIN_SECONDS * 1000;
 const SESSION_TTL = 8 * 60 * 60_000;
 
-export function sessionService(config: Config) {
+export function sessionService(config: Config, redis: RedisConnection, cache: CacheService) {
+  const temporary = temporaryState(config, redis);
   const secure = config.BACKEND_URL.startsWith("https://");
   const options: CookieOptions = { httpOnly: true, secure, sameSite: "lax", path: "/" };
   const prefix = secure ? "__Host-mg_" : "mg_";
@@ -28,20 +32,30 @@ export function sessionService(config: Config) {
     return digest(config.SESSION_SECRET, "login:" + state + ":" + verifier);
   }
 
-  async function destroy(req: Request, res: Response) {
+  async function invalidate(req: Request) {
     const id = sessionId(req);
-    if (id) await AuthSession.deleteOne({ _id: id });
+    if (!id) return;
+    await AuthSession.deleteOne({ _id: id });
+    await cache.invalidateProfile(id);
+  }
+
+  async function destroy(req: Request, res: Response) {
+    await invalidate(req);
     res.clearCookie(sessionName, options);
   }
 
   return {
     async begin(res: Response) {
-      const state = randomId();
       const verifier = randomId();
-      await LoginAttempt.create({
-        _id: attemptId(state, verifier),
-        expiresAt: new Date(Date.now() + LOGIN_TTL),
-      });
+      let state = await temporary.issue("oauth", verifier);
+      if (!state) {
+        // A timed-out SET might still commit. Never issue the same nonce in two stores.
+        state = randomId();
+        await LoginAttempt.create({
+          _id: attemptId(state, verifier),
+          expiresAt: new Date(Date.now() + LOGIN_TTL),
+        });
+      }
       res.cookie(verifierName, verifier, { ...options, maxAge: LOGIN_TTL });
       return { state, codeChallenge: challenge(verifier) };
     },
@@ -50,18 +64,19 @@ export function sessionService(config: Config) {
       const verifier = cookie(req, verifierName);
       if (!verifier) return;
       // A callback can win this atomic operation only once, even across processes.
-      const attempt = await LoginAttempt.findOneAndDelete({
-        _id: attemptId(state, verifier),
-        expiresAt: { $gt: new Date() },
-      });
+      const attempt =
+        (await temporary.consume("oauth", verifier, state)) ||
+        (await LoginAttempt.findOneAndDelete({
+          _id: attemptId(state, verifier),
+          expiresAt: { $gt: new Date() },
+        }));
       if (!attempt) return;
       res.clearCookie(verifierName, options);
       return verifier;
     },
 
     async create(req: Request, res: Response, githubId: string, token: string, expiresAt: number) {
-      const previous = sessionId(req);
-      if (previous) await AuthSession.deleteOne({ _id: previous });
+      await invalidate(req);
       const id = randomId();
       const key = digest(config.SESSION_SECRET, "session:" + id);
       const expires = new Date(Math.min(Date.now() + SESSION_TTL, expiresAt));
@@ -85,7 +100,7 @@ export function sessionService(config: Config) {
           config.TOKEN_ENCRYPTION_KEY,
           id + ":" + session.githubId,
         );
-        return { token, githubId: session.githubId, expiresAt: session.expiresAt };
+        return { token, key: id, githubId: session.githubId, expiresAt: session.expiresAt };
       } catch {
         // Reject tampered ciphertext or sessions encrypted with a retired key.
         return;

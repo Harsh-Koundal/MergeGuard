@@ -8,11 +8,12 @@ import { chromium } from "playwright-core";
 import { createServer as createVite } from "vite";
 import { createApp } from "../backend/dist/app.js";
 import { parseConfig } from "../backend/dist/config/env.js";
+import { RedisConnection } from "../backend/dist/config/redis.js";
 import { connectDatabase } from "../backend/dist/database/mongo.js";
 
 // Exercise browser redirects and cookie rules on separate origins with no real GitHub traffic.
 const api = createServer();
-let browser, web, mongo;
+let browser, web, mongo, redis;
 try {
   const host = "127.0.0.1";
   api.listen(0, host);
@@ -29,6 +30,8 @@ try {
     FRONTEND_URL: frontend,
     BACKEND_URL: backend,
     MONGODB_URI: mongo.getUri(),
+    REDIS_URL: process.env.TEST_REDIS_URL,
+    REDIS_PREFIX: "browser-" + randomBytes(8).toString("hex"),
     GITHUB_CLIENT_ID: "browser-test",
     GITHUB_CLIENT_SECRET: randomBytes(20).toString("hex"),
     GITHUB_CALLBACK_URL: backend + "/auth/github/callback",
@@ -52,9 +55,12 @@ try {
       { status: revoked ? 401 : 200 },
     );
   };
-  api.on("request", createApp(config, mockGitHub));
+  redis = new RedisConnection(config);
+  await redis.start();
+  api.on("request", createApp(config, mockGitHub, redis));
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  if (config.REDIS_URL) assert.equal(await redis.health(), "up");
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -125,6 +131,7 @@ try {
   await browser?.close();
   await web?.close();
   api.close();
+  await redis?.close();
   await mongoose.disconnect();
   await mongo?.stop();
 }

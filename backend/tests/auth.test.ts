@@ -14,6 +14,7 @@ const frontend = "http://localhost:5173";
 const backend = "http://localhost:4000";
 const env = {
   NODE_ENV: "test",
+  RATE_LIMIT_AUTH: "1000",
   PORT: "4000",
   FRONTEND_URL: frontend,
   BACKEND_URL: backend,
@@ -107,6 +108,7 @@ async function login() {
 const logoutHeaders = { Origin: frontend, "X-MergeGuard-CSRF": "1" };
 
 test("health, security headers, strict CORS and anonymous access", async () => {
+  await api.get("/health/redis").expect(503, { status: "disabled" });
   await api
     .get("/health")
     .expect(200, { status: "ok" })
