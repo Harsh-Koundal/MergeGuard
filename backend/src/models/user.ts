@@ -10,4 +10,6 @@ const userSchema = new Schema(
   { timestamps: true },
 );
 
+export const usernameCollation = { locale: "en", strength: 2 };
+userSchema.index({username:1}, {collation:usernameCollation});
 export const User = model("User", userSchema);

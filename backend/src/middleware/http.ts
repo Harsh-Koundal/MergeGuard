@@ -3,6 +3,9 @@ import { HttpError } from "../utils/errors.js";
 
 function publicError(error: unknown) {
   if (error instanceof HttpError) return error;
+  if (error && typeof error === "object" && "code" in error && error.code === 20) {
+    return new HttpError(503, "transactions_unavailable");
+  }
   if (error && typeof error === "object" && "type" in error) {
     if (error.type === "entity.parse.failed") return new HttpError(400, "invalid_json");
     if (error.type === "entity.too.large") return new HttpError(413, "payload_too_large");

@@ -1,10 +1,16 @@
 import mongoose from "mongoose";
 import { AuthSession, LoginAttempt } from "../models/session.js";
 import { User } from "../models/user.js";
+import { Organization } from "../models/organization.js";
+import { OrganizationMember } from "../models/organization-member.js";
+import { OrganizationInvitation } from "../models/organization-invitation.js";
 
 export async function connectDatabase(uri: string) {
   mongoose.set("bufferCommands", false);
+  // All Mongoose queries within connection.transaction share its session.
+  mongoose.set("transactionAsyncLocalStorage", true);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   // Ensure the unique identity constraint and TTL indexes exist before serving.
-  await Promise.all([User.init(), AuthSession.init(), LoginAttempt.init()]);
+  await Promise.all([User.init(), AuthSession.init(), LoginAttempt.init(),
+    Organization.init(), OrganizationMember.init(), OrganizationInvitation.init()]);
 }
