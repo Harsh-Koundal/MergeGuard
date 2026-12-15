@@ -11,10 +11,10 @@ npm ci
 cp .env.example .env
 ```
 
-For a new local setup, start MongoDB 8 and Redis 8 on loopback. Compose persists MongoDB data in a named volume. The Redis service is disposable and capped at 128 MiB.
+For local development with `npm run dev`, start MongoDB 8 and Redis 8 on loopback. Compose persists MongoDB data in a named volume. The Redis service is disposable and capped at 128 MiB.
 
 ```sh
-docker compose up -d --wait
+docker compose up -d --wait mongo redis
 docker compose ps
 ```
 
@@ -42,7 +42,15 @@ openssl rand -hex 32
 npm run dev
 ```
 
-Open [MergeGuard](http://localhost:5173). The [API health check](http://localhost:4000/health) should return `{"status":"ok","redis":"up"}` with both services running. Use `localhost` consistently for browser URLs. Switching between `localhost` and `127.0.0.1` can prevent cookies from reaching the callback.
+To run the complete stack in containers instead, finish the GitHub App and secret configuration in `.env`, then build and start every Compose service:
+
+```sh
+docker compose up --build -d --wait
+```
+
+The frontend image builds with `BACKEND_URL` (default `http://localhost:4000`); the backend container connects to MongoDB and Redis through their Compose service names. Stop the stack with `docker compose down`.
+
+Open [MergeGuard](http://localhost:5173). The [API health check](http://localhost:4000/health) should return `{"status":"ok","redis":"up"}` with the services running. Use `localhost` consistently for browser URLs. Switching between `localhost` and `127.0.0.1` can prevent cookies from reaching the callback.
 
 ### Verify with your GitHub account
 
@@ -60,6 +68,7 @@ The backend reads the root `.env` or process environment and validates it at sta
 | Variable                                                     | Purpose                                                                                                                             |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV`                                                   | `development`, `test`, or `production`                                                                                              |
+| `HOST`                                                       | Backend listen address; defaults to loopback locally and uses `0.0.0.0` in the container                                             |
 | `PORT`                                                       | Express loopback port, default example `4000`                                                                                       |
 | `FRONTEND_URL`                                               | Browser origin for CORS, CSRF validation, and redirects                                                                             |
 | `BACKEND_URL`                                                | Public API origin used by the browser                                                                                               |

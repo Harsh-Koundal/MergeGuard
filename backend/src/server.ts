@@ -12,15 +12,19 @@ async function disconnect() {
 try {
   await connectDatabase(config.MONGODB_URI);
   await redis.start();
-  const server = createApp(config, fetch, redis).listen(config.PORT, "127.0.0.1", (error) => {
-    if (error) {
-      console.error("Could not listen on port " + config.PORT);
-      process.exitCode = 1;
-      void disconnect();
-      return;
-    }
-    console.info("MergeGuard listening on " + config.BACKEND_URL);
-  });
+  const server = createApp(config, fetch, redis).listen(
+    config.PORT,
+    config.HOST,
+    (error) => {
+      if (error) {
+        console.error("Could not listen on port " + config.PORT);
+        process.exitCode = 1;
+        void disconnect();
+        return;
+      }
+      console.info("MergeGuard listening on " + config.BACKEND_URL);
+    },
+  );
   function shutdown() {
     server.close(() => void disconnect());
   }

@@ -32,6 +32,7 @@ const redisUrl = z.url({ protocol: /^rediss?$/ }).refine((value) => {
 const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]),
+    HOST: z.ipv4().default("127.0.0.1"),
     PORT: z.coerce.number().int().min(1).max(65535),
     FRONTEND_URL: origin,
     BACKEND_URL: origin,
