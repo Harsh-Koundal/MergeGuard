@@ -10,6 +10,10 @@ import { Repository } from "../models/repository.js";
 import { PullRequest } from "../models/pull-request.js";
 import { WebhookDelivery } from "../models/webhook-delivery.js";
 import { MergeAudit } from "../models/merge-audit.js";
+import {
+  ExtensionGrant,
+  ExtensionSession,
+} from "../models/extension-session.js";
 
 export async function connectDatabase(uri: string) {
   mongoose.set("bufferCommands", false);
@@ -17,10 +21,22 @@ export async function connectDatabase(uri: string) {
   mongoose.set("transactionAsyncLocalStorage", true);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   // Ensure the unique identity constraint and TTL indexes exist before serving.
-  await Promise.all([User.init(), AuthSession.init(), LoginAttempt.init(),
-    Organization.init(), OrganizationMember.init(), OrganizationInvitation.init()]);
   await Promise.all([
-    GitHubInstallation.init(), InstallationAttempt.init(), Repository.init(),
-    PullRequest.init(), WebhookDelivery.init(), MergeAudit.init(),
+    User.init(),
+    AuthSession.init(),
+    LoginAttempt.init(),
+    Organization.init(),
+    OrganizationMember.init(),
+    OrganizationInvitation.init(),
+  ]);
+  await Promise.all([
+    GitHubInstallation.init(),
+    InstallationAttempt.init(),
+    Repository.init(),
+    PullRequest.init(),
+    WebhookDelivery.init(),
+    MergeAudit.init(),
+    ExtensionGrant.init(),
+    ExtensionSession.init(),
   ]);
 }

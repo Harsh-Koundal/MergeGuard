@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MergeGuard</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header><span class="brand-mark" aria-hidden="true">M</span><h1>MergeGuard</h1></header>
+      <p id="status" class="status" role="status">Checking connection…</p>
+      <div id="user-card" class="user-card" hidden></div>
+      <form id="connect-form">
+        <label for="code">One time dashboard code</label>
+        <input id="code" name="code" type="text" minlength="43" maxlength="43" autocomplete="off" spellcheck="false" required />
+        <button id="connect" class="primary" type="submit">Connect extension</button>
+      </form>
+      <div class="actions">
+        <a id="dashboard" href="#" target="_blank" rel="noopener noreferrer">Open dashboard</a>
+        <button id="logout" type="button" hidden>Disconnect</button>
+      </div>
+      <footer>Repository access and merge authorization stay on the MergeGuard server.</footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

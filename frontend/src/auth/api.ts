@@ -3,7 +3,12 @@ export const githubLoginUrl = backend + "/auth/github";
 export { backend };
 
 export type Session = {
-  user: { githubId: string; username: string; avatarUrl: string; profileUrl: string };
+  user: {
+    githubId: string;
+    username: string;
+    avatarUrl: string;
+    profileUrl: string;
+  };
   expiresAt: string;
 };
 
@@ -21,7 +26,10 @@ export async function getSession(signal: AbortSignal): Promise<AuthState> {
   });
   if (response.status === 401) {
     const { error } = await response.json();
-    return { status: "anonymous", error: error === "authorization_expired" ? error : undefined };
+    return {
+      status: "anonymous",
+      error: error === "authorization_expired" ? error : undefined,
+    };
   }
   if (!response.ok) return { status: "unavailable" };
   return { status: "authenticated", session: await response.json() };
@@ -64,10 +72,73 @@ export type Organization = {
   role: "OWNER" | "ADMIN" | "MEMBER";
 };
 
-export type OrganizationMember = {
+export type GitHubPerson = {
   userId: string;
   username: string;
+  githubId?: string;
+  avatarUrl?: string;
+  profileUrl?: string;
+};
+
+export type OrganizationMember = GitHubPerson & {
   role: "OWNER" | "ADMIN" | "MEMBER";
+  joinedAt?: string;
+};
+
+export type OrganizationInvitation = {
+  id: string;
+  recipient: GitHubPerson;
+  expiresAt: string;
+  createdAt: string;
+};
+
+export type OrganizationOverview = {
+  organization: Organization;
+  counts: {
+    repositories: number;
+    members: number;
+    installations: number;
+    openPullRequests: number;
+    recentMerges: number;
+  };
+};
+
+export type PullRequestActivity = {
+  number: number;
+  authorGithubId: string;
+  authorLogin: string;
+  sourceBranch: string;
+  targetBranch: string;
+  state: "open" | "closed";
+  merged: boolean;
+  draft: boolean;
+  headSha: string;
+  htmlUrl: string;
+  githubUpdatedAt: string | null;
+  repository: { _id: string; fullName: string; htmlUrl: string };
+};
+
+export type AuditLog = {
+  id: string;
+  action: "MERGE_REQUEST";
+  requestingUser: GitHubPerson | null;
+  repositoryId: string;
+  repositoryName: string;
+  pullRequestNumber: number;
+  authorization: "PENDING" | "AUTHORIZED" | "DENIED";
+  denialReason: string | null;
+  mergeResult: "PENDING" | "NOT_ATTEMPTED" | "MERGED" | "FAILED";
+  failureReason: string | null;
+  mergedSha: string | null;
+  createdAt: string;
+};
+
+export type InvitationInboxItem = {
+  id: string;
+  organization: { name: string; slug: string; logoUrl: string | null };
+  inviter: GitHubPerson;
+  expiresAt: string;
+  token: string;
 };
 
 export type Repository = {
@@ -89,7 +160,8 @@ export type Repository = {
     mergeUsers: string[];
     reviewUsers: string[];
     administrators: string[];
-    defaultMergePermission: "ALL_MEMBERS" | "ASSIGNED_USERS" | "ADMINS_ONLY" | "NONE";
+    defaultMergePermission:
+      "ALL_MEMBERS" | "ASSIGNED_USERS" | "ADMINS_ONLY" | "NONE";
     auditLogging: boolean;
     requiredApprovals: number;
     requiredChecks: string[];
@@ -107,7 +179,11 @@ export type GitHubInstallation = {
 
 export const organizations = {
   async list() {
-    return api<{ organizations: Organization[] }>("/organizations");
+    return api<{
+      organizations: Organization[];
+      userId: string;
+      pendingCount: number;
+    }>("/organizations");
   },
   async create(name: string) {
     return api<{ organization: Organization }>("/organizations", {
@@ -116,10 +192,87 @@ export const organizations = {
     });
   },
   async details(id: string) {
-    return api<{ organization: Organization }>(`/organizations/${encodeURIComponent(id)}`);
+    return api<{ organization: Organization }>(
+      `/organizations/${encodeURIComponent(id)}`,
+    );
   },
   async members(id: string) {
-    return api<{ members: OrganizationMember[] }>(`/organizations/${encodeURIComponent(id)}/members`);
+    return api<{ members: OrganizationMember[]; currentUserId: string }>(
+      `/organizations/${encodeURIComponent(id)}/members`,
+    );
+  },
+  async overview(id: string) {
+    return api<OrganizationOverview>(
+      `/organizations/${encodeURIComponent(id)}/overview`,
+    );
+  },
+  async updateMember(id: string, userId: string, role: "ADMIN" | "MEMBER") {
+    return api<void>(
+      `/organizations/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      },
+    );
+  },
+  async removeMember(id: string, userId: string) {
+    return api<void>(
+      `/organizations/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      { method: "DELETE" },
+    );
+  },
+  async invitations(id: string) {
+    return api<{ invitations: OrganizationInvitation[] }>(
+      `/organizations/${encodeURIComponent(id)}/invitations`,
+    );
+  },
+  async invite(id: string, username: string) {
+    return api<{ invitation: OrganizationInvitation }>(
+      `/organizations/${encodeURIComponent(id)}/invitations`,
+      {
+        method: "POST",
+        body: JSON.stringify({ username }),
+      },
+    );
+  },
+  async revokeInvitation(id: string, invitationId: string) {
+    return api<void>(
+      `/organizations/${encodeURIComponent(id)}/invitations/${encodeURIComponent(invitationId)}`,
+      { method: "DELETE" },
+    );
+  },
+  async inbox() {
+    return api<{ invitations: InvitationInboxItem[] }>(
+      "/organizations/invitations/inbox",
+    );
+  },
+  async respondInvitation(token: string, accept: boolean) {
+    return api<{ organizationId: string }>(
+      `/organizations/invitations/${accept ? "respond" : "decline"}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      },
+    );
+  },
+  async pullRequests(id: string) {
+    return api<{ pullRequests: PullRequestActivity[] }>(
+      `/organizations/${encodeURIComponent(id)}/pull-requests`,
+    );
+  },
+  async auditLogs(id: string) {
+    return api<{ auditLogs: AuditLog[] }>(
+      `/organizations/${encodeURIComponent(id)}/audit-logs`,
+    );
+  },
+  async extensionGrant() {
+    return api<{ grant: { code: string; expiresAt: string } }>(
+      "/extension/grants",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
   },
 };
 
@@ -150,33 +303,57 @@ export const repositoryApi = {
       `/github/installations/${installationId}/repositories?organizationId=${encodeURIComponent(organizationId)}`,
     );
   },
-  async connect(organizationId: string, installationId: number, githubRepositoryId: number) {
+  async connect(
+    organizationId: string,
+    installationId: number,
+    githubRepositoryId: number,
+  ) {
     return api<{ repository: Repository }>(
       `/github/organizations/${encodeURIComponent(organizationId)}/repositories`,
-      { method: "POST", body: JSON.stringify({ installationId, githubRepositoryId }) },
+      {
+        method: "POST",
+        body: JSON.stringify({ installationId, githubRepositoryId }),
+      },
     );
   },
   async details(id: string) {
-    return api<{ repository: Repository }>(`/github/repositories/${encodeURIComponent(id)}`);
+    return api<{ repository: Repository }>(
+      `/github/repositories/${encodeURIComponent(id)}`,
+    );
   },
   async disconnect(id: string) {
-    return api<void>(`/github/repositories/${encodeURIComponent(id)}`, { method: "DELETE" });
-  },
-  async updateSettings(id: string, settings: Partial<Repository["settings"]>) {
-    return api<{ repository: Repository }>(`/github/repositories/${encodeURIComponent(id)}/settings`, {
-      method: "PATCH",
-      body: JSON.stringify(settings),
+    return api<void>(`/github/repositories/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     });
   },
+  async updateSettings(id: string, settings: Partial<Repository["settings"]>) {
+    return api<{ repository: Repository }>(
+      `/github/repositories/${encodeURIComponent(id)}/settings`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(settings),
+      },
+    );
+  },
   async mergePullRequest(id: string, number: number) {
-    return api<{ merge: { merged: true; sha: string; targetBranch: string; auditId: string } }>(
+    return api<{
+      merge: {
+        merged: true;
+        sha: string;
+        targetBranch: string;
+        auditId: string;
+      };
+    }>(
       `/repositories/${encodeURIComponent(id)}/pull-requests/${number}/merge`,
       { method: "POST", body: JSON.stringify({}) },
     );
   },
   async sync(id: string) {
-    return api<{ repository: Repository }>(`/github/repositories/${encodeURIComponent(id)}/sync`, {
-      method: "POST",
-    });
+    return api<{ repository: Repository }>(
+      `/github/repositories/${encodeURIComponent(id)}/sync`,
+      {
+        method: "POST",
+      },
+    );
   },
 };

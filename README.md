@@ -1,6 +1,6 @@
 # MergeGuard
 
-MergeGuard supports GitHub sign-in, repository policy settings, signed GitHub webhooks, and a server controlled pull request merge endpoint. The React frontend and Express API use TypeScript and npm workspaces. MongoDB owns users, encrypted sessions, webhook receipts, pull request metadata, and merge audit records. Redis provides temporary OAuth state, profile caching, and shared request limits. See the [Redis integration guide](docs/redis.md) for the failure modes and reusable cache and state APIs.
+MergeGuard supports GitHub sign-in, organization and repository management, signed GitHub webhooks, audited server controlled pull request merges, and a Manifest V3 Chrome companion. The React frontend, Express API, and extension use TypeScript and npm workspaces. MongoDB owns users, encrypted sessions, webhook receipts, pull request metadata, and merge audit records. Redis provides temporary OAuth state, profile caching, and shared request limits. See the [Redis integration guide](docs/redis.md) for the failure modes and reusable cache and state APIs.
 
 ## Local setup
 
@@ -51,53 +51,69 @@ Open [MergeGuard](http://localhost:5173). The [API health check](http://localhos
 3. Click **Log out**, then visit `/dashboard` directly. The sign-in page should appear.
 4. Sign in again. The existing MongoDB user should be updated under the same GitHub ID. To check revocation, revoke the app under GitHub **Settings → Applications → Authorized GitHub Apps**, then reload the dashboard.
 
+Organization overview, members, installations, repositories, PR activity, and audit history are available from the authenticated workspace header. Feature details live in [Dashboard](docs/dashboard.md), [Organization management](docs/organization-management.md), [Repository management](docs/repository-management.md), [Pull request activity](docs/pull-request-activity.md), [Audit logs](docs/audit-logs.md), and [Chrome extension](docs/chrome-extension.md).
+
 ## Configuration
 
 The backend reads the root `.env` or process environment and validates it at startup. Vite reads `BACKEND_URL` when starting or building the frontend. Restart both workspaces after changing development URLs.
 
-| Variable | Purpose |
-| --- | --- |
-| `NODE_ENV` | `development`, `test`, or `production` |
-| `PORT` | Express loopback port, default example `4000` |
-| `FRONTEND_URL` | Browser origin for CORS, CSRF validation, and redirects |
-| `BACKEND_URL` | Public API origin used by the browser |
-| `MONGODB_URI` | Database connection string including database name |
-| `REDIS_URL` | Redis connection URL, e.g. `redis://127.0.0.1:6379`. Omit this variable to use MongoDB login attempts and process-local rate limits |
-| `REDIS_PREFIX` | Deployment key namespace, default `mergeguard` |
-| `REDIS_HOST_PORT` | Host port used only by Docker Compose |
-| Timeouts, TTLs, rate limits | All [defaults and units](docs/redis.md#configuration) are listed in `.env.example` |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub App client credentials |
-| `GITHUB_CALLBACK_URL` | Exact value of `BACKEND_URL` followed by `/auth/github/callback` |
-| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY` | App API credentials used to validate installations and mint installation tokens |
-| `GITHUB_APP_SETUP_URL` | Exact value of `BACKEND_URL` followed by `/github/installations/callback` |
-| `GITHUB_WEBHOOK_SECRET` | At least 32 characters; must match the GitHub App webhook secret |
-| `SESSION_SECRET` | HMAC key for session and login-attempt lookups |
-| `TOKEN_ENCRYPTION_KEY` | AES-256-GCM key for stored GitHub access tokens |
+| Variable                                                     | Purpose                                                                                                                             |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                   | `development`, `test`, or `production`                                                                                              |
+| `PORT`                                                       | Express loopback port, default example `4000`                                                                                       |
+| `FRONTEND_URL`                                               | Browser origin for CORS, CSRF validation, and redirects                                                                             |
+| `BACKEND_URL`                                                | Public API origin used by the browser                                                                                               |
+| `MONGODB_URI`                                                | Database connection string including database name                                                                                  |
+| `REDIS_URL`                                                  | Redis connection URL, e.g. `redis://127.0.0.1:6379`. Omit this variable to use MongoDB login attempts and process-local rate limits |
+| `REDIS_PREFIX`                                               | Deployment key namespace, default `mergeguard`                                                                                      |
+| `REDIS_HOST_PORT`                                            | Host port used only by Docker Compose                                                                                               |
+| Timeouts, TTLs, rate limits                                  | All [defaults and units](docs/redis.md#configuration) are listed in `.env.example`                                                  |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`                   | GitHub App client credentials                                                                                                       |
+| `GITHUB_CALLBACK_URL`                                        | Exact value of `BACKEND_URL` followed by `/auth/github/callback`                                                                    |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY` | App API credentials used to validate installations and mint installation tokens                                                     |
+| `GITHUB_APP_SETUP_URL`                                       | Exact value of `BACKEND_URL` followed by `/github/installations/callback`                                                           |
+| `GITHUB_WEBHOOK_SECRET`                                      | At least 32 characters; must match the GitHub App webhook secret                                                                    |
+| `CHROME_EXTENSION_ID`                                        | Optional during development; exact 32-character Chrome extension ID (`a`–`p`) used to allow extension requests                      |
+| `SESSION_SECRET`                                             | HMAC key for session and login-attempt lookups                                                                                      |
+| `TOKEN_ENCRYPTION_KEY`                                       | AES-256-GCM key for stored GitHub access tokens                                                                                     |
+
+The extension build accepts `MERGEGUARD_API_ORIGIN` and `MERGEGUARD_DASHBOARD_URL`; see the [extension guide](docs/chrome-extension.md#build-and-install-locally).
 
 Use origins without a trailing slash or path. Keep the frontend and API on the same site, for example `https://app.example.com` and `https://api.example.com`. The browser uses `SameSite=Lax` cookies.
 
 ## API and session behavior
 
-| Method | Path | Behavior |
-| --- | --- | --- |
-| GET | `/health` | Returns 200 when MongoDB is connected, including `degraded` during a Redis outage. Returns 503 if MongoDB is down |
-| GET | `/health/redis` | Pings Redis and returns 200 for `up`, 503 for `down` or `disabled` |
-| GET | `/auth/github` | Starts GitHub authorization with random state and S256 PKCE |
-| GET | `/auth/github/callback` | Validates and consumes the attempt, exchanges the code, retrieves the user, and redirects to the dashboard or a safe login error |
-| GET | `/auth/me` | Returns `{ user: { githubId, username, avatarUrl, profileUrl }, expiresAt }` or 401 |
-| POST | `/auth/logout` | Destroys the session, clears cookies, and returns 204. Requires the configured frontend `Origin` and `X-MergeGuard-CSRF: 1` |
-| POST | `/webhooks/github` | Verifies GitHub's raw body signature and processes pull request and installation events idempotently |
-| GET | `/github/installations/start?organizationId=...` | Starts a state-bound GitHub App installation for an organization the user can manage |
-| GET | `/github/installations/callback` | Verifies the returned installation against both the signed-in user and the GitHub App |
-| GET | `/github/installations?organizationId=...` | Lists this user's available installations and their status for a MergeGuard organization |
-| GET | `/github/installations/:installationId/repositories?organizationId=...` | Lists repositories accessible to a connected installation |
-| POST | `/github/organizations/:organizationId/repositories` | Connects a selected repository after revalidating its installation access |
-| GET | `/github/organizations/:organizationId/repositories` | Lists repositories connected to an organization |
-| GET | `/github/repositories/:repositoryId` | Returns connected repository details |
-| DELETE | `/github/repositories/:repositoryId` | Disconnects a repository |
-| PATCH | `/github/repositories/:repositoryId/settings` | Saves repository merge permissions, protected branch names, approval count, and CI check policies |
-| POST | `/github/repositories/:repositoryId/sync` | Refreshes repository metadata and detects removed or revoked access |
-| POST | `/repositories/:repositoryId/pull-requests/:number/merge` | Authenticates a MergeGuard user, checks repository policy and GitHub protection, then merges with an installation token held only by the backend |
+| Method              | Path                                                                    | Behavior                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET                 | `/health`                                                               | Returns 200 when MongoDB is connected, including `degraded` during a Redis outage. Returns 503 if MongoDB is down                                |
+| GET                 | `/health/redis`                                                         | Pings Redis and returns 200 for `up`, 503 for `down` or `disabled`                                                                               |
+| GET                 | `/auth/github`                                                          | Starts GitHub authorization with random state and S256 PKCE                                                                                      |
+| GET                 | `/auth/github/callback`                                                 | Validates and consumes the attempt, exchanges the code, retrieves the user, and redirects to the dashboard or a safe login error                 |
+| GET                 | `/auth/me`                                                              | Returns `{ user: { githubId, username, avatarUrl, profileUrl }, expiresAt }` or 401                                                              |
+| POST                | `/auth/logout`                                                          | Destroys the session, clears cookies, and returns 204. Requires the configured frontend `Origin` and `X-MergeGuard-CSRF: 1`                      |
+| POST                | `/webhooks/github`                                                      | Verifies GitHub's raw body signature and processes pull request and installation events idempotently                                             |
+| GET                 | `/organizations/:organizationId/overview`                               | Returns organization summary counts                                                                                                              |
+| GET                 | `/organizations/:organizationId/members`                                | Lists members and their organization roles                                                                                                       |
+| PATCH / DELETE      | `/organizations/:organizationId/members/:userId`                        | Changes or removes a member, subject to backend role checks                                                                                      |
+| GET / POST / DELETE | `/organizations/:organizationId/invitations`                            | Lists, creates, or revokes pending invitations                                                                                                   |
+| GET                 | `/organizations/:organizationId/pull-requests`                          | Lists recent webhook-backed pull request activity                                                                                                |
+| GET                 | `/organizations/:organizationId/audit-logs`                             | Lists recent merge authorization and result records                                                                                              |
+| GET                 | `/github/installations/start?organizationId=...`                        | Starts a state-bound GitHub App installation for an organization the user can manage                                                             |
+| GET                 | `/github/installations/callback`                                        | Verifies the returned installation against both the signed-in user and the GitHub App                                                            |
+| GET                 | `/github/installations?organizationId=...`                              | Lists this user's available installations and their status for a MergeGuard organization                                                         |
+| GET                 | `/github/installations/:installationId/repositories?organizationId=...` | Lists repositories accessible to a connected installation                                                                                        |
+| POST                | `/github/organizations/:organizationId/repositories`                    | Connects a selected repository after revalidating its installation access                                                                        |
+| GET                 | `/github/organizations/:organizationId/repositories`                    | Lists repositories connected to an organization                                                                                                  |
+| GET                 | `/github/repositories/:repositoryId`                                    | Returns connected repository details                                                                                                             |
+| DELETE              | `/github/repositories/:repositoryId`                                    | Disconnects a repository                                                                                                                         |
+| PATCH               | `/github/repositories/:repositoryId/settings`                           | Saves repository merge permissions, protected branch names, approval count, and CI check policies                                                |
+| POST                | `/github/repositories/:repositoryId/sync`                               | Refreshes repository metadata and detects removed or revoked access                                                                              |
+| POST                | `/repositories/:repositoryId/pull-requests/:number/merge`               | Authenticates a MergeGuard user, checks repository policy and GitHub protection, then merges with an installation token held only by the backend |
+| POST                | `/extension/grants`                                                     | Issues a single-use, short-lived code to the authenticated dashboard session                                                                     |
+| POST                | `/extension/session`                                                    | Exchanges a grant from the configured Chrome extension origin                                                                                    |
+| GET                 | `/extension/me`                                                         | Returns the current MergeGuard identity for the extension session                                                                                |
+| GET                 | `/extension/pull-request`                                               | Returns server-calculated repository and PR context for a GitHub PR URL                                                                          |
+| POST                | `/extension/logout`                                                     | Revokes the current extension session                                                                                                            |
 
 GitHub sign-in does not install the GitHub App. An organization OWNER or ADMIN must start the installation flow and then select repositories explicitly. Only repositories visible through that installation can be connected.
 
@@ -114,7 +130,7 @@ Ordinary contributors can keep read or write access for collaboration, but must 
 - Sessions expire after eight hours or at GitHub token expiry, whichever comes first. Requests enforce expiry independently of MongoDB TTL cleanup. Users sign in again after expiry. Rotating either server key invalidates existing sessions.
 - Each protected request checks the token against GitHub. If GitHub returns an ETag, subsequent requests can reuse a cached public profile after GitHub confirms it is unchanged. Revocation or an identity mismatch ends the session. Temporary GitHub failures return 502 and preserve the session for retry. Logout remains independent of GitHub availability.
 - Limits default to 30 sign-in requests, 120 general API reads, and 15 sensitive operations per client per minute. A 429 response includes `Retry-After` in seconds.
-- Cookies are HttpOnly, host-only, and Secure over HTTPS. The frontend stores no tokens in browser storage. Unsafe requests require a matching Origin and a custom header. The OAuth callback uses state and PKCE. Request logs omit query strings, headers, and bodies.
+- Cookies are HttpOnly, host-only, and Secure over HTTPS. The dashboard frontend stores no tokens in browser storage. The Chrome extension keeps only its short-lived opaque MergeGuard bearer credential in `chrome.storage.session`; it never receives an installation token. Unsafe dashboard requests require a matching Origin and a custom header. The extension origin is exact-match configured, and merge requests still use the backend authorization path. The OAuth callback uses state and PKCE. Request logs omit query strings, headers, and bodies.
 
 ## Tests and builds
 
@@ -124,7 +140,7 @@ npm test
 npm run build
 ```
 
-Tests use generated keys, simulated GitHub responses, and a disposable MongoDB instance. They require no GitHub credentials or local development database. The first test run downloads a MongoDB binary. For offline runs, set `MONGOMS_SYSTEM_BINARY` to an installed `mongod` executable. The test process must be able to open loopback ports.
+Tests use generated keys, simulated GitHub responses, and disposable MongoDB instances; organization transaction tests run on a one-node replica set. They require no GitHub credentials or local development database. The first test run downloads a MongoDB binary. For offline runs, set `MONGOMS_SYSTEM_BINARY` to an installed `mongod` executable. The test process must be able to open loopback ports.
 
 Run the separate integration suite against a development Redis server. It uses a random test namespace and expiring keys. The default endpoint is `redis://127.0.0.1:6379`. Supply `TEST_REDIS_URL` in the shell to change it.
 
@@ -151,4 +167,5 @@ The browser test starts Vite, Express, and temporary MongoDB, intercepts GitHub 
 
 - `backend/src` contains configuration, database connection, models, routes, controllers, services, middleware, utilities, types, and Zod validators.
 - `frontend/src` contains the authentication client, routing, pages, shared components, and styles.
-- `backend/tests` and `frontend/tests` contain the automated suites. `tests/browser.mjs` exercises both workspaces together.
+- `extension/src` contains the Manifest V3 background worker, GitHub PR content script, and popup.
+- `backend/tests`, `frontend/tests`, and `extension/tests` contain the automated suites. `tests/browser.mjs` exercises the dashboard and API together.

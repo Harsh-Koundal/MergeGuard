@@ -2,8 +2,11 @@ import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth/useAuth";
 import { Help } from "./components/Help";
+import { WorkspaceNav } from "./components/WorkspaceNav";
 import { Dashboard } from "./pages/Dashboard";
 import { Login } from "./pages/Login";
+import { OrganizationActivity } from "./pages/OrganizationActivity";
+import { OrganizationMembers } from "./pages/OrganizationMembers";
 import { Organizations } from "./pages/Organizations";
 import { Repositories } from "./pages/Repositories";
 import { RepositoryDetails } from "./pages/RepositoryDetails";
@@ -18,7 +21,7 @@ export function App() {
           <img src="/mark.svg" width="32" height="35" alt="" />
           MergeGuard
         </a>
-        {!signedIn && <Help />}
+        {signedIn ? <WorkspaceNav /> : <Help />}
       </header>
       <main>
         <div className="card">
@@ -34,7 +37,11 @@ export function App() {
               <Route
                 path="/login"
                 element={
-                  signedIn ? <Navigate to="/dashboard" replace /> : <Login error={auth.error} />
+                  signedIn ? (
+                    <Navigate to="/dashboard" replace />
+                  ) : (
+                    <Login error={auth.error} />
+                  )
                 }
               />
               <Route
@@ -45,7 +52,9 @@ export function App() {
                   ) : (
                     <Navigate
                       to={
-                        auth.loggedOut ? "/login" : "/login?error=" + (auth.error ?? "unauthorized")
+                        auth.loggedOut
+                          ? "/login"
+                          : "/login?error=" + (auth.error ?? "unauthorized")
                       }
                       replace
                     />
@@ -54,19 +63,55 @@ export function App() {
               />
               <Route
                 path="/organizations"
-                element={signedIn ? <Organizations /> : <Navigate to="/login" replace />}
+                element={
+                  signedIn ? (
+                    <Organizations />
+                  ) : (
+                    <Navigate to="/login" replace />
+                  )
+                }
               />
               <Route
                 path="/organizations/:organizationId/repositories"
-                element={signedIn ? <Repositories /> : <Navigate to="/login" replace />}
+                element={
+                  signedIn ? <Repositories /> : <Navigate to="/login" replace />
+                }
+              />
+              <Route
+                path="/organizations/:organizationId/members"
+                element={
+                  signedIn ? (
+                    <OrganizationMembers />
+                  ) : (
+                    <Navigate to="/login" replace />
+                  )
+                }
+              />
+              <Route
+                path="/organizations/:organizationId/activity"
+                element={
+                  signedIn ? (
+                    <OrganizationActivity />
+                  ) : (
+                    <Navigate to="/login" replace />
+                  )
+                }
               />
               <Route
                 path="/repositories/:repositoryId"
-                element={signedIn ? <RepositoryDetails /> : <Navigate to="/login" replace />}
+                element={
+                  signedIn ? (
+                    <RepositoryDetails />
+                  ) : (
+                    <Navigate to="/login" replace />
+                  )
+                }
               />
               <Route
                 path="*"
-                element={<Navigate to={signedIn ? "/dashboard" : "/login"} replace />}
+                element={
+                  <Navigate to={signedIn ? "/dashboard" : "/login"} replace />
+                }
               />
             </Routes>
           )}

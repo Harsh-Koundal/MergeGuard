@@ -6,6 +6,8 @@ import { App } from "../src/App";
 
 const request = vi.fn<typeof fetch>();
 const backend = import.meta.env.BACKEND_URL;
+let sessionReplies: Array<Response | Promise<Response>> = [];
+let logoutFails = false;
 const user = {
   githubId: "123",
   username: "octo",
@@ -14,7 +16,10 @@ const user = {
 };
 
 function activeSession() {
-  return Response.json({ user, expiresAt: new Date(Date.now() + 3600_000).toISOString() });
+  return Response.json({
+    user,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
 }
 function unauthorized() {
   return Response.json({ error: "unauthorized" }, { status: 401 });
@@ -29,6 +34,26 @@ function open(path: string) {
 
 beforeEach(() => {
   request.mockReset();
+  sessionReplies = [];
+  logoutFails = false;
+  request.mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/auth/me")
+      return await (sessionReplies.shift() ?? activeSession());
+    if (path === "/organizations")
+      return Response.json({
+        organizations: [],
+        userId: "user-1",
+        pendingCount: 0,
+      });
+    if (path === "/organizations/invitations/inbox")
+      return Response.json({ invitations: [] });
+    if (path === "/auth/logout") {
+      if (logoutFails) throw new Error("offline");
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request: ${path} ${init?.method ?? "GET"}`);
+  });
   vi.stubGlobal("fetch", request);
 });
 afterEach(() => {
@@ -38,12 +63,14 @@ afterEach(() => {
 
 test("shows loading before deciding whether to render a protected route", async () => {
   const response = Promise.withResolvers<Response>();
-  request.mockReturnValueOnce(response.promise);
+  sessionReplies.push(response.promise);
   open("/dashboard");
   expect(screen.getByRole("status").textContent).toMatch(/Checking/);
   expect(screen.queryByText("Dashboard")).toBeNull();
   response.resolve(unauthorized());
-  expect((await screen.findByRole("alert")).textContent).toMatch(/sign in to view your dashboard/);
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /sign in to view your dashboard/,
+  );
   const login = screen.getByRole("link", { name: "Login with GitHub" });
   expect(login.getAttribute("href")).toBe(backend + "/auth/github");
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -55,14 +82,14 @@ test("shows loading before deciding whether to render a protected route", async 
 
 test("restores the dashboard on load and posts logout with credentials and CSRF protection", async () => {
   const browser = userEvent.setup();
-  request
-    .mockResolvedValueOnce(activeSession())
-    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  sessionReplies.push(activeSession());
   open("/login");
   await screen.findByText("@octo");
-  expect(screen.getByRole("link", { name: /View GitHub profile/ }).getAttribute("href")).toBe(
-    user.profileUrl,
-  );
+  expect(
+    screen
+      .getByRole("link", { name: /View GitHub profile/ })
+      .getAttribute("href"),
+  ).toBe(user.profileUrl);
   await browser.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByText("Login with GitHub");
   expect(screen.queryByText("@octo")).toBeNull();
@@ -78,17 +105,18 @@ test("restores the dashboard on load and posts logout with credentials and CSRF 
 });
 
 test("a failed logout is visible and preserves the option to retry", async () => {
-  request.mockResolvedValueOnce(activeSession()).mockRejectedValueOnce(new Error("offline"));
+  sessionReplies.push(activeSession());
+  logoutFails = true;
   open("/");
   await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn’t log out/);
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /Couldn’t log out/,
+  );
   expect(screen.getByText("@octo")).toBeTruthy();
 });
 
 test("a failed session check hides the dashboard and offers a working retry", async () => {
-  request
-    .mockResolvedValueOnce(new Response(null, { status: 502 }))
-    .mockResolvedValueOnce(activeSession());
+  sessionReplies.push(new Response(null, { status: 502 }), activeSession());
   open("/dashboard");
   await screen.findByRole("alert");
   expect(screen.queryByText("Dashboard")).toBeNull();
@@ -97,14 +125,17 @@ test("a failed session check hides the dashboard and offers a working retry", as
 });
 
 test("an expired session removes the dashboard when the window regains focus", async () => {
-  request
-    .mockResolvedValueOnce(activeSession())
-    .mockResolvedValueOnce(Response.json({ error: "authorization_expired" }, { status: 401 }));
+  sessionReplies.push(
+    activeSession(),
+    Response.json({ error: "authorization_expired" }, { status: 401 }),
+  );
   open("/dashboard");
   await screen.findByText("@octo");
   window.dispatchEvent(new Event("focus"));
   await waitFor(() => expect(screen.queryByText("@octo")).toBeNull());
-  expect((await screen.findByRole("alert")).textContent).toMatch(/session has ended/);
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /session has ended/,
+  );
 });
 
 test.each([
@@ -112,7 +143,7 @@ test.each([
   ["access_denied", /canceled GitHub authorization/],
   ["untrusted-message", /Sign-in failed/],
 ])("uses safe messages for callback error %s", async (reason, message) => {
-  request.mockResolvedValueOnce(unauthorized());
+  sessionReplies.push(unauthorized());
   open("/login?error=" + reason);
   expect((await screen.findByRole("alert")).textContent).toMatch(message);
   expect(screen.queryByText(reason)).toBeNull();

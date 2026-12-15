@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
-import { MongoMemoryServer } from "mongodb-memory-server-core";
+import { MongoMemoryReplSet } from "mongodb-memory-server-core";
 import mongoose from "mongoose";
 import request from "supertest";
 import { createApp } from "../src/app.js";
@@ -11,7 +11,11 @@ import { GitHubInstallation } from "../src/models/github-installation.js";
 import { Organization } from "../src/models/organization.js";
 import { OrganizationMember } from "../src/models/organization-member.js";
 import { Repository } from "../src/models/repository.js";
-import { AuthSession, InstallationAttempt, LoginAttempt } from "../src/models/session.js";
+import {
+  AuthSession,
+  InstallationAttempt,
+  LoginAttempt,
+} from "../src/models/session.js";
 import { User } from "../src/models/user.js";
 
 const frontend = "http://localhost:5173";
@@ -68,7 +72,7 @@ const tokens = {
   token_type: "bearer",
   expires_in: 3600,
 };
-let mongo: MongoMemoryServer;
+let mongo: MongoMemoryReplSet;
 let currentProfile = profile;
 let appInstallationStatus = 200;
 let userCanAccessInstallation = true;
@@ -81,7 +85,10 @@ let memberId: string;
 const github: typeof fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : input.toString());
   const method = init?.method ?? "GET";
-  if (url.hostname === "github.com" && url.pathname === "/login/oauth/access_token") {
+  if (
+    url.hostname === "github.com" &&
+    url.pathname === "/login/oauth/access_token"
+  ) {
     const accessToken = `test-user-token-${currentProfile.id}`;
     userProfiles.set(accessToken, currentProfile);
     return Response.json({ ...tokens, access_token: accessToken });
@@ -90,7 +97,9 @@ const github: typeof fetch = async (input, init) => {
     throw new Error("Unexpected GitHub request");
   }
   if (url.pathname === "/user") {
-    const token = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "");
+    const token = new Headers(init?.headers)
+      .get("authorization")
+      ?.replace("Bearer ", "");
     return Response.json(userProfiles.get(token ?? "") ?? currentProfile);
   }
   if (url.pathname === "/user/installations") {
@@ -104,11 +113,19 @@ const github: typeof fetch = async (input, init) => {
   if (url.pathname === "/app/installations/9001") {
     return Response.json(
       installation,
-      appInstallationStatus === 200 ? undefined : { status: appInstallationStatus },
+      appInstallationStatus === 200
+        ? undefined
+        : { status: appInstallationStatus },
     );
   }
-  if (url.pathname === "/app/installations/9001/access_tokens" && method === "POST") {
-    return Response.json({ token: "installation-token", expires_at: new Date(Date.now() + 3600_000).toISOString() });
+  if (
+    url.pathname === "/app/installations/9001/access_tokens" &&
+    method === "POST"
+  ) {
+    return Response.json({
+      token: "installation-token",
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    });
   }
   if (url.pathname === "/installation/repositories") {
     return Response.json({
@@ -124,7 +141,7 @@ const api = request(app);
 const csrf = { Origin: frontend, "X-MergeGuard-CSRF": "1" };
 
 before(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await connectDatabase(mongo.getUri());
 });
 beforeEach(async () => {
@@ -181,7 +198,9 @@ after(async () => {
 });
 
 function cookie(response: request.Response, name: string) {
-  const value = response.get("Set-Cookie")?.find((item) => item.startsWith(name + "="));
+  const value = response
+    .get("Set-Cookie")
+    ?.find((item) => item.startsWith(name + "="));
   assert.ok(value);
   return value.split(";")[0]!;
 }
@@ -207,11 +226,16 @@ async function install(session: string) {
   const state = new URL(start.headers.location!).searchParams.get("state");
   assert.ok(state);
   const callback = await api
-    .get(`/github/installations/callback?installation_id=9001&setup_action=install&state=${state}`)
+    .get(
+      `/github/installations/callback?installation_id=9001&setup_action=install&state=${state}`,
+    )
     .set("Cookie", session)
     .expect(303);
   assert.ok(callback.headers.location);
-  assert.match(callback.headers.location, new RegExp(`/organizations/${organizationId}/repositories`));
+  assert.match(
+    callback.headers.location,
+    new RegExp(`/organizations/${organizationId}/repositories`),
+  );
 }
 
 test("installation is validated against the user and App before repository selection", async () => {
@@ -225,10 +249,15 @@ test("installation is validated against the user and App before repository selec
 
   await install(session);
   const available = await api
-    .get(`/github/installations/9001/repositories?organizationId=${organizationId}`)
+    .get(
+      `/github/installations/9001/repositories?organizationId=${organizationId}`,
+    )
     .set("Cookie", session)
     .expect(200);
-  assert.equal(available.body.repositories[0].fullName, fixtureRepository.full_name);
+  assert.equal(
+    available.body.repositories[0].fullName,
+    fixtureRepository.full_name,
+  );
 
   const deniedSession = await signIn();
   userCanAccessInstallation = false;
@@ -239,7 +268,9 @@ test("installation is validated against the user and App before repository selec
   const state = new URL(start.headers.location!).searchParams.get("state");
   assert.ok(state);
   await api
-    .get(`/github/installations/callback?installation_id=9001&setup_action=install&state=${state}`)
+    .get(
+      `/github/installations/callback?installation_id=9001&setup_action=install&state=${state}`,
+    )
     .set("Cookie", deniedSession)
     .expect(303)
     .expect("Location", frontend + "/login?error=installation_access_denied");
@@ -332,7 +363,9 @@ test("organization members cannot connect repositories and admins can", async ()
     })
     .expect(200);
   assert.equal(settings.body.repository.settings.mergeGuardEnabled, true);
-  assert.deepEqual(settings.body.repository.settings.protectedBranches, ["main"]);
+  assert.deepEqual(settings.body.repository.settings.protectedBranches, [
+    "main",
+  ]);
   assert.deepEqual(settings.body.repository.settings.mergeUsers, [memberId]);
   await api
     .patch(`/github/repositories/${connected.body.repository.id}/settings`)
@@ -361,7 +394,11 @@ test("sync detects removed repository access and a revoked installation", async 
   assert.equal(missing.body.repository.connectionStatus, "access_removed");
 
   availableRepositories = [fixtureRepository];
-  await api.post(`/github/repositories/${id}/sync`).set("Cookie", session).set(csrf).expect(200);
+  await api
+    .post(`/github/repositories/${id}/sync`)
+    .set("Cookie", session)
+    .set(csrf)
+    .expect(200);
   appInstallationStatus = 404;
   await api
     .post(`/github/repositories/${id}/sync`)
@@ -372,4 +409,106 @@ test("sync detects removed repository access and a revoked installation", async 
   assert.equal(stored?.connectionStatus, "installation_revoked");
   const linked = await GitHubInstallation.findOne({ organizationId }).lean();
   assert.equal(linked?.status, "revoked");
+});
+
+test("organization management APIs return overview data and accept recipient-bound invitations", async () => {
+  const ownerSession = await signIn();
+  const overview = await api
+    .get(`/organizations/${organizationId}/overview`)
+    .set("Cookie", ownerSession)
+    .expect(200);
+  assert.equal(overview.body.organization.id, organizationId);
+  assert.deepEqual(overview.body.counts, {
+    repositories: 0,
+    members: 3,
+    installations: 0,
+    openPullRequests: 0,
+    recentMerges: 0,
+  });
+  const activity = await api
+    .get(`/organizations/${organizationId}/pull-requests`)
+    .set("Cookie", ownerSession)
+    .expect(200);
+  assert.deepEqual(activity.body, { pullRequests: [] });
+  const audit = await api
+    .get(`/organizations/${organizationId}/audit-logs`)
+    .set("Cookie", ownerSession)
+    .expect(200);
+  assert.deepEqual(audit.body, { auditLogs: [] });
+
+  const recipientProfile = {
+    id: 45678,
+    login: "newcomer",
+    avatar_url: "https://avatars.githubusercontent.com/u/45678",
+    html_url: "https://github.com/newcomer",
+  };
+  await User.create({
+    githubId: "45678",
+    username: recipientProfile.login,
+    avatarUrl: recipientProfile.avatar_url,
+    profileUrl: recipientProfile.html_url,
+  });
+  const sent = await api
+    .post(`/organizations/${organizationId}/invitations`)
+    .set("Cookie", ownerSession)
+    .set(csrf)
+    .send({ username: "newcomer" })
+    .expect(201);
+  assert.equal(sent.body.invitation.recipient.username, "newcomer");
+  assert.equal("token" in sent.body.invitation, false);
+
+  const recipientSession = await signIn(recipientProfile);
+  const inbox = await api
+    .get("/organizations/invitations/inbox")
+    .set("Cookie", recipientSession)
+    .expect(200);
+  assert.equal(inbox.body.invitations.length, 1);
+  await api
+    .post("/organizations/invitations/respond")
+    .set("Cookie", recipientSession)
+    .set(csrf)
+    .send({ token: inbox.body.invitations[0].token })
+    .expect(200, { organizationId });
+  const accepted = await api
+    .get(`/organizations/${organizationId}/members`)
+    .set("Cookie", recipientSession)
+    .expect(200);
+  assert.ok(
+    accepted.body.members.some(
+      (member: { username: string }) => member.username === "newcomer",
+    ),
+  );
+});
+
+test("member role changes require organization management permission", async () => {
+  const ownerSession = await signIn();
+  const member = await User.findById(memberId).lean();
+  assert.ok(member);
+  const memberSession = await signIn({
+    id: Number(member.githubId),
+    login: member.username,
+    avatar_url: member.avatarUrl,
+    html_url: member.profileUrl,
+  });
+  await api
+    .delete(`/organizations/${organizationId}/members/${adminId}`)
+    .set("Cookie", memberSession)
+    .set(csrf)
+    .expect(403, { error: "forbidden" });
+  await api
+    .patch(`/organizations/${organizationId}/members/${memberId}`)
+    .set("Cookie", ownerSession)
+    .set(csrf)
+    .send({ role: "ADMIN" })
+    .expect(204);
+  const listed = await api
+    .get(`/organizations/${organizationId}/members`)
+    .set("Cookie", ownerSession)
+    .expect(200);
+  assert.equal(
+    listed.body.members.find(
+      (person: { userId: string }) => person.userId === memberId,
+    ).role,
+    "ADMIN",
+  );
 });
